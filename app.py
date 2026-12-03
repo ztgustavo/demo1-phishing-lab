@@ -451,8 +451,11 @@ def render_app() -> None:
 
     st.title("🛡️ Lab Interativo — Demo 1: Detector de URLs Maliciosas")
     st.caption(
-        "Baseado na Aula 1 (MBA Cyber Security — FIAP). "
-        "Escolha um Preset abaixo ou abra **⚙️ Personalizar Parâmetros** para testar combinações."
+        "Material complementar de estudo baseado na **Aula 1 — AI & Robotics Trends** (MBA Cyber Security — FIAP), "
+        "do **Prof. Dr. Ahirton Lopes** "
+        "([repositório original](https://github.com/ahirtonlopes/AI-and-Robotics-Trends) · "
+        "[notebook Demo 1](https://github.com/ahirtonlopes/AI-and-Robotics-Trends/blob/main/Notebooks/Demo1_URL_Phishing_Classifier.ipynb)). "
+        "Escolha um Preset abaixo ou abra **⚙️ Personalizar Parâmetros**."
     )
 
     # Detecta qual preset corresponde aos parâmetros aplicados atualmente
@@ -829,6 +832,15 @@ def render_app() -> None:
 
     st.subheader("Histórico de Experimentos (sua sessão)")
     st.dataframe(pd.DataFrame(st.session_state.history), hide_index=True, use_container_width=True)
+
+    st.divider()
+    st.caption(
+        "**Créditos:** adaptado do material aberto do **Prof. Dr. Ahirton Lopes** — "
+        "[ahirtonlopes/AI-and-Robotics-Trends](https://github.com/ahirtonlopes/AI-and-Robotics-Trends) "
+        "(MBA em Cyber Security — FIAP, turma 11SEGR). "
+        "Base de dados: Kaggle URL Dataset (`antonyj453/urldataset`). "
+        "Código desta adaptação interativa em [ztgustavo/demo1-phishing-lab](https://github.com/ztgustavo/demo1-phishing-lab) sob licença MIT."
+    )
 
 
 if __name__ == "__main__":
