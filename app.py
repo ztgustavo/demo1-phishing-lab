@@ -364,49 +364,84 @@ def apply_preset(n: int) -> None:
 
 @st.dialog("📘 Guia de Estudo — Demo 1: URLs Maliciosas com ML", width="large")
 def show_study_guide() -> None:
-    st.markdown(
-        """
-        ### O que esta Demo ensina na prática
+    tab_flow, tab_concepts, tab_quiz = st.tabs([
+        "📖 Como funciona",
+        "🔑 Conceitos-chave",
+        "🧠 Teste seu entendimento",
+    ])
 
-        Construímos do zero um classificador supervisionado para distinguir URLs **legítimas** de **maliciosas** usando o **Kaggle URL Dataset** (~406 mil URLs únicas, **15,2% maliciosas**).
-
-        - **1. Por que Acurácia engana em segurança?** Como ~85% das URLs são legítimas, um modelo "preguiçoso" que responde *legítimo* para tudo acerta **85%**, mas deixa passar **100% dos ataques**.
-        - **2. Recall vs Precision (a analogia do alarme):**
-          - **Recall:** dos ataques reais que aconteceram, quantos o alarme pegou? Cada ataque perdido é um **Falso Negativo (FN)** — o ladrão entrou sem o alarme tocar.
-          - **Precision:** dos alarmes que tocaram, quantos eram ataque de verdade? Cada alarme à toa é um **Falso Positivo (FP)** — ruído para o time do SOC.
-        - **3. Como o modelo "lê" uma URL (TF-IDF `word` vs `char`):** palavras inteiras falham com truques como `paypa1` ou `amaz0n`. Quebrar a URL em **pedaços de 2 a 4 caracteres** (`char` n-gramas) captura padrões típicos (`ogin`, `/wp-`, `.exe`, `com.`), elevando o Recall de **78,8% → 95,3%**!
-        - **4. Transparência (Regressão Logística):** cada pedaço de texto recebe um peso numérico (positivo = malicioso, negativo = legítimo). Olhando por dentro, até descobrimos sinais antigos da base de 2015 como **`2015`** e **`mysp` (MySpace)**!
-        - **5. Trade-off & Limiar (*Threshold*):** ativar `class_weight="balanced"` ou baixar o limiar aumenta o Recall, mas custa mais alarmes falsos. Quem decide o ponto ideal é o risco do negócio.
-
-        ---
-        ### 🧠 Teste seu entendimento *(clique para revelar a resposta)*
-        """
-    )
-
-    with st.expander("1. Se apenas 15% das URLs são maliciosas, qual é a acurácia e o recall de um modelo preguiçoso que diz 'legítimo' para 100% dos links?"):
+    with tab_flow:
         st.markdown(
-            "- **Acurácia:** **~85%** (acerta todas as legítimas).\n"
-            "- **Recall:** **0%** (não detectou um único ataque!).\n\n"
-            "É por isso que em cibersegurança **nunca se avalia um modelo apenas pela acurácia**."
+            """
+            ### O problema real que estamos resolvendo
+            Uma equipe de segurança recebe milhares de links suspeitos por dia (e-mails, mensagens, proxies).
+            Em vez de escrever regras manuais infinitas (`se tem "banco" e ".ru", bloqueie`), ensinamos um modelo de **Machine Learning** a reconhecer padrões em **~406 mil URLs já classificadas** (base Kaggle, ~15% maliciosas e ~85% legítimas).
+
+            ### O que acontece quando você clica em um Preset?
+            1. **Limpeza dos dados:** colocamos tudo em minúsculas, tiramos `http://`, `https://` e `www.` (para o modelo não usar "atalhos" bobos) e removemos URLs duplicadas (para o modelo não "colar" na prova).
+            2. **Separação Treino × Teste (80% / 20%):** o modelo **estuda** com 80% das URLs e faz uma **prova final** nos 20% que nunca viu.
+            3. **Texto → Números (TF-IDF):** computadores não leem texto; transformamos cada URL em uma lista de números indicando quais palavras ou pedaços de letras aparecem nela.
+            4. **Decisão e Risco (0% a 100%):** a **Regressão Logística** soma o peso de cada pedaço encontrado e calcula a chance da URL ser maliciosa. Se passar do **Limiar (Threshold)**, o sistema bloqueia.
+
+            ### Roteiro sugerido para testar na página
+            - Clique no **Preset 1 (Base):** note a acurácia linda (~94–96%), mas olhe quantos ataques reais passaram (**FN**) e o **Recall** baixo.
+            - Clique no **Preset 2 (+ Balanceado):** o Recall sobe forte, mas os alarmes falsos (**FP**) também sobem.
+            - Clique no **Preset 3 (+ N-gramas 2–4 chars):** trocar palavras inteiras por pedaços de letras faz o Recall saltar acima de 90%.
+            - Arraste o **Limiar** e use o **Testador Ao Vivo** (experimente colar `/myspace` ou `.edu` no final de um link malicioso!).
+            """
         )
 
-    with st.expander("2. Por que ativar class_weight='balanced' fez o Recall subir bastante, mas também aumentou muito os alarmes falsos (FP)?"):
+    with tab_concepts:
         st.markdown(
-            "Como os ataques são minoria (~15%), sem balanceamento o modelo prefere chutar 'legítimo' na dúvida. "
-            "Com `class_weight='balanced'`, errar um ataque passa a pesar ~5,5× mais no treino — o modelo fica mais rigoroso, pega muito mais ameaças (**FN cai**), mas bloqueia mais sites bons (**FP sobe**). "
-            "Esse é o **trade-off clássico da segurança**."
+            """
+            - **Treino vs Teste:** *Treino* são os exercícios com gabarito que o aluno usa para estudar; *Teste* é a prova final com questões inéditas. Se a mesma URL cair nos dois (duplicata), a nota fica falsamente alta.
+            - **Acurácia (a armadilha!):** conta todos os acertos juntos. Como ~85% dos links são legítimos, um modelo "preguiçoso" que responde *legítimo* para tudo já tira **85% de acurácia** sem pegar um único ataque.
+            - **Recall (prioridade em segurança):** responde *"dos ataques reais que existiam, quantos o alarme conseguiu pegar?"*.
+              - **Falso Negativo (FN):** ataque real que o modelo liberou *(o alarme não tocou com o ladrão dentro)*.
+            - **Precision (saúde do SOC):** responde *"de todos os alarmes que tocaram, quantos eram ataque de verdade?"*.
+              - **Falso Positivo (FP):** site legítimo bloqueado por engano *(o alarme tocou à toa, gerando trabalho inútil e frustrando usuários)*.
+            - **TF-IDF (`word` vs `char`):** técnica que transforma texto em números dando peso maior a termos raros e característicos.
+              - `word` lê palavras inteiras — falha fácil quando o atacante escreve `paypa1` ou `amaz0n`.
+              - `char` (2–4) fatia a URL em pedaços de 2 a 4 letras (`pa`, `ay`, `pa1`, `ogin`, `/wp-`), capturando disfarces e padrões de phishing.
+            - **Regressão Logística:** algoritmo transparente que atribui um **peso** a cada pedaço de texto (positivo = puxa para malicioso; negativo = puxa para legítimo). Por isso dá para auditar o que ele aprendeu.
+            - **`class_weight="balanced"` e Limiar (*Threshold*):** dois jeitos de dizer que *deixar passar um ataque dói mais que um alarme falso*. Sempre existe um **trade-off**: subir Recall quase sempre traz mais FP.
+            """
         )
 
-    with st.expander("3. Nos pesos do modelo apareceram '2015' como sinal malicioso e 'mysp' (MySpace) como legítimo. O que acontece se colocarmos esse modelo 'nota 97,5%' em produção hoje?"):
-        st.markdown(
-            "Ele decorou o **'sotaque' da internet de 2015** (viés temporal / *dataset shift*), e não apenas o comportamento malicioso! "
-            "Contra phishings modernos em plataformas atuais, o desempenho cai bastante — exatamente o que provamos na prática na **Demo 2**."
-        )
+    with tab_quiz:
+        st.markdown("### 🧠 Teste seu entendimento *(pense antes de clicar para ver a resposta)*")
 
-    st.info(
-        "**Resumo para levar:** acurácia engana · olhe sempre Recall, Precision e Matriz de Confusão · "
-        "pedaços de caracteres (`char` 2–4) superam palavras inteiras em URLs · transparência permite auditar o que o modelo realmente aprendeu."
-    )
+        with st.expander("1. Se apenas 15% das URLs são maliciosas, qual é a acurácia e o recall de um modelo preguiçoso que diz 'legítimo' para 100% dos links?"):
+            st.markdown(
+                "- **Acurácia:** **~85%** (ele acerta todas as URLs legítimas).\n"
+                "- **Recall:** **0%** (dos ataques reais, ele não pegou absolutamente nenhum!).\n\n"
+                "**Lição:** em cibersegurança, nunca aceite "
+                "um relatório que mostra apenas acurácia."
+            )
+
+        with st.expander("2. Por que fatiar a URL em pedaços de 2 a 4 letras ('char') funciona muito melhor do que olhar palavras inteiras ('word')?"):
+            st.markdown(
+                "Atacantes raramente usam palavras normais de dicionário — eles inventam variações como `paypa1`, `amaz0n`, `itau-seguro-login.php` ou `/wp-admin`. "
+                "Para o analisador `word`, `paypa1` é uma palavra desconhecida. Já o `char` enxerga pedaços recorrentes (`ogin`, `/log`, `/wp-`, `.exe`, `com.`), que aparecem em milhares de phishings."
+            )
+
+        with st.expander("3. Por que ativar class_weight='balanced' fez o Recall subir, mas também aumentou os alarmes falsos (FP)?"):
+            st.markdown(
+                "Porque, como os ataques são minoria (~15%), sem balanceamento o modelo tende a chutar 'legítimo' na dúvida. "
+                "O `balanced` faz errar um ataque pesar ~5,5× mais na conta do treino: o modelo fica mais desconfiado, **pega muito mais ataques (FN cai)**, mas acaba bloqueando mais sites legítimos **(FP sobe)**. "
+                "Esse equilíbrio (Recall × FP) depende do risco do negócio."
+            )
+
+        with st.expander("4. Nos sinais aprendidos pelo modelo aparecem '2015' como malicioso e 'mysp' (MySpace) como legítimo. O que isso denuncia?"):
+            st.markdown(
+                "Denuncia que o modelo decorou o **'sotaque' da internet de 2015** (quando a base foi coletada), e não apenas o que torna uma URL maliciosa! "
+                "Em produção hoje, contra ataques em plataformas modernas, esse modelo perde bastante eficácia — é exatamente o que vamos provar na **Demo 2**."
+            )
+
+        st.info(
+            "**Para levar da Demo 1:** acurácia engana · olhe Recall, Precision e Matriz de Confusão · "
+            "melhorar um detector é escolher qual erro custa mais caro · modelos transparentes permitem auditar atalhos indesejados."
+        )
 
 
 def render_app() -> None:
@@ -490,6 +525,15 @@ def render_app() -> None:
             display: block;
             margin-bottom: 2px;
             font-size: 0.8rem;
+        }
+        [class*="st-key-btn_guide"] button {
+            background: #172a46 !important;
+            border-color: #38bdf8 !important;
+            color: #e0f2fe !important;
+        }
+        [class*="st-key-btn_guide"] button:hover {
+            background: #1e3a5f !important;
+            border-color: #7dd3fc !important;
         }
         </style>
         """,
