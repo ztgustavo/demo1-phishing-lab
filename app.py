@@ -330,13 +330,44 @@ def init_state() -> None:
 TOUR_TOTAL_STEPS = 6
 
 TOUR_META = {
-    1: ("A armadilha da Acurácia", "👇 Olhe os 6 cartões destacados logo abaixo"),
-    2: ("Lendo a Matriz de Confusão", "👇 Role um pouco até o bloco destacado em verde-água acima da Matriz de Confusão"),
-    3: ("Deixando o alarme mais sensível (Balanceamento)", "👇 Compare os 6 cartões logo abaixo — o Preset 2 foi ativado automaticamente!"),
-    4: ("Por que palavras inteiras não bastam (Pedaços de letras)", "👇 Veja o salto no Recall — o Preset 3 (pedaços de 2–4 letras) foi ativado!"),
-    5: ("Sua vez: controle o Limiar (Threshold) ao vivo!", "👇 Arraste o controle de Limiar logo abaixo e observe o gráfico e os cartões"),
-    6: ("Abrindo a 'caixa-preta': por que o modelo decidiu assim?", "👇 Role até o bloco destacado acima de 'Olhando por dentro' e 'Testador Ao Vivo'"),
+    1: "A armadilha da Acurácia (Preset 1 — palavras inteiras)",
+    2: "Traduzindo a Matriz de Confusão (os 4 quadrados)",
+    3: "Deixando o alarme mais sensível (Preset 2 — balanceamento)",
+    4: "Fatiando a URL em pedaços de letras (Preset 3 — char 2–4)",
+    5: "Sua vez: controle o Limiar (Threshold) e leia o gráfico!",
+    6: "Abrindo o capô: o que o modelo aprendeu + teste sua URL!",
 }
+
+
+def render_kpi_grid(m: dict[str, Any], base: dict[str, Any], focus_keys: set[str] | None = None) -> None:
+    cards = [
+        ("acc", "Acurácia", f"{m['accuracy']:.1%}", "accent", f"Baseline preguiçoso: {base['accuracy']:.1%}", "Total de acertos / tudo. Dizer legítimo para tudo já dá ~85%!"),
+        ("rec", "Recall", f"{m['recall']:.1%}", "good", f"{m['tp']:,} de {m['total_attacks']:,} ataques pegos", "Dos ataques reais no teste, quantos % o modelo conseguiu pegar."),
+        ("prec", "Precision", f"{m['precision']:.1%}", "", "Alertas que eram reais", "Dos alertas disparados, quantos % eram ataque de verdade."),
+        ("f1", "F1-Score", f"{m['f1']:.1%}", "", "Equilíbrio Prec × Rec", "Média harmônica entre Precision e Recall — despenca se qualquer um dos dois for muito baixo."),
+        ("fn", "Passaram (FN)", f"{m['fn']:,}", "bad", "Ataques não detectados", "Ataques reais que o modelo liberou por engano (Falsos Negativos)."),
+        ("fp", "Falsos (FP)", f"{m['fp']:,}", "warn", "Alarmes falsos no SOC", "Sites legítimos bloqueados por engano (Falsos Positivos)."),
+    ]
+    parts = ['<div class="kpi-grid">']
+    for k, lbl, val, vcls, sub, tip in cards:
+        if focus_keys is None:
+            cls = "kpi-card"
+            tag = ""
+        elif k in focus_keys:
+            cls = "kpi-card kpi-focus"
+            tag = '<span class="kpi-tag">FOCO DO TOUR</span>'
+        else:
+            cls = "kpi-card kpi-dim"
+            tag = ""
+        val_cls = f"kpi-val {vcls}".strip()
+        parts.append(
+            f'<div class="{cls}" title="{tip}">'
+            f'<div class="kpi-top"><span class="kpi-lbl">{lbl}</span>{tag}</div>'
+            f'<div class="{val_cls}">{val}</div>'
+            f'<div class="kpi-sub">{sub}</div></div>'
+        )
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
 
 
 def tour_go(step: int) -> None:
@@ -370,13 +401,20 @@ def render_tour_spotlight(
     mission_block = f'<div class="tour-mission">{mission_html}</div>' if mission_html else ""
     st.markdown(
         '<div class="tour-spot">'
-        f'<div class="tour-head"><span class="tour-badge">{badge}</span>'
+        f'<div class="tour-head"><span class="tour-badge">🧭 TOUR GUIADO · {badge}</span>'
         f'<span class="tour-step-pill">Passo {step} de {TOUR_TOTAL_STEPS}</span></div>'
         f'<div class="tour-title">{title}</div>'
         f'<div class="tour-body">{body_html}</div>'
         f'<div class="tour-concept">{concept_html}</div>'
         + mission_block
         + '</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_sim_label(text: str) -> None:
+    st.markdown(
+        f'<div class="sim-stage-lbl">🖥️ SIMULADOR · {text}</div>',
         unsafe_allow_html=True,
     )
 
@@ -425,7 +463,7 @@ def apply_preset(n: int) -> None:
 @st.dialog("📘 Guia de Estudo — Demo 1: URLs Maliciosas com ML", width="large")
 def show_study_guide() -> None:
     tab_flow, tab_sim, tab_quiz = st.tabs([
-        "📖 História & Conceitos do Zero",
+        "📖 Conceitos e Fundamentos",
         "🎛️ Como usar o Simulador",
         "🧠 Teste seu entendimento",
     ])
@@ -433,7 +471,7 @@ def show_study_guide() -> None:
     with tab_flow:
         st.markdown(
             """
-            ### 1. O problema real que estamos resolvendo (sem complicar!)
+            ### 1. O problema que estamos resolvendo
             Imagine o dia a dia de uma equipe de segurança (SOC): milhares de endereços da internet (**URLs**) chegam todos os dias por e-mail, SMS, WhatsApp e proxies corporativos. A pergunta é simples: **esse link é legítimo ou é um golpe/phishing?**
 
             No passado, analistas escreviam regras manuais fixas (*"se o link tiver a palavra `banco` e terminar em `.ru`, bloqueie"*). O problema é que atacantes mudam o disfarce a cada hora (`paypa1`, `b4nco`, domínios novos).
@@ -453,7 +491,7 @@ def show_study_guide() -> None:
 
             ---
 
-            ### 3. Dicionário de bolso (nenhum jargão sem explicação!)
+            ### 3. Glossário de conceitos
             - **Dataset e Rótulo (*label*):** o *dataset* é a planilha de exemplos históricos; o *rótulo* é a coluna do gabarito (`1 = malicioso`, `0 = legítimo`).
             - **Baseline preguiçoso (a régua mínima):** *baseline* é o chute mais bobo possível, usado só para comparar se o modelo realmente aprendeu algo. Como ~85% dos links são normais, um programa preguiçoso que responde **"é seguro" para 100% dos links** já tira **~85% de Acurácia** — sem pegar um único ataque!
             - **Acurácia (a armadilha!):** percentual de acertos totais (normais + ataques misturados). Em segurança, quase sempre engana porque a maioria do tráfego é legítima.
@@ -474,7 +512,7 @@ def show_study_guide() -> None:
         st.markdown(
             """
             ### 🎛️ Como aproveitar 100% deste simulador
-            > 💡 **Dica de ouro:** se você quer ser guiado passo a passo na própria tela (com destaque visual em cada gráfico e explicação ao vivo), feche esta janela e clique no botão verde **`🧭 Tour Guiado (Passo a Passo)`** no topo da página!
+            > 💡 Para acompanhar um roteiro interativo passo a passo diretamente na tela, feche esta janela e clique no botão âmbar **`🧭 Tour Guiado (Passo a passo)`** no topo da página.
 
             Aqui está o mapa completo de cada bloco da tela para quando você quiser explorar por conta própria:
 
@@ -584,9 +622,9 @@ def show_study_guide() -> None:
                 respondidas += 1
                 if choice == q["correta"]:
                     acertos += 1
-                    st.success(f"**✅ Correto!** {q['explicacao']}")
+                    st.success(f"**Correto.** {q['explicacao']}")
                 else:
-                    st.error(f"**❌ Quase lá!** Resposta certa: **{q['correta']}**. {q['explicacao']}")
+                    st.error(f"**Incorreto.** Resposta certa: **{q['correta']}**. {q['explicacao']}")
 
         if respondidas > 0:
             st.info(f"**Seu placar até agora:** {acertos} de {respondidas} respondidas corretas (total: {len(quiz_items)} perguntas).")
@@ -627,6 +665,45 @@ def render_app() -> None:
             border: 1px solid #2b354b;
             border-radius: 10px;
             padding: 10px 12px;
+            min-width: 0;
+            transition: opacity 0.2s ease, border-color 0.2s ease;
+        }
+        .kpi-card.kpi-focus {
+            background: #1b1d26;
+            border: 2px solid #f59e0b;
+            box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+        }
+        .kpi-card.kpi-dim {
+            opacity: 0.42;
+        }
+        .kpi-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 4px;
+        }
+        .kpi-tag {
+            background: #3b2806;
+            border: 1px solid #f59e0b;
+            color: #fde68a;
+            font-size: 0.58rem;
+            font-weight: 700;
+            padding: 1px 5px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .sim-stage-lbl {
+            display: inline-block;
+            background: #161b26;
+            border: 1px solid #334155;
+            color: #94a3b8;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            padding: 3px 10px;
+            border-radius: 6px;
+            margin: 8px 0 4px;
         }
         .kpi-lbl {
             font-size: 0.74rem;
@@ -689,20 +766,21 @@ def render_app() -> None:
             border-color: #7dd3fc !important;
         }
         [class*="st-key-btn_tour"] button {
-            background: #0f3a36 !important;
-            border-color: #2dd4bf !important;
-            color: #ccfbf1 !important;
+            background: #362506 !important;
+            border-color: #f59e0b !important;
+            color: #fef3c7 !important;
             font-weight: 600 !important;
         }
         [class*="st-key-btn_tour"] button:hover {
-            background: #134e4a !important;
-            border-color: #5eead4 !important;
+            background: #4b3308 !important;
+            border-color: #fbbf24 !important;
         }
         .tour-bar {
-            background: linear-gradient(135deg, #0d2b2e 0%, #102542 100%);
-            border: 1.5px solid #2dd4bf;
-            border-radius: 12px;
-            padding: 12px 15px;
+            background: #231a08;
+            border: 1.5px solid #f59e0b;
+            border-left: 5px solid #f59e0b;
+            border-radius: 10px;
+            padding: 10px 14px;
             margin: 8px 0 10px;
         }
         .tour-bar-top {
@@ -711,35 +789,30 @@ def render_app() -> None:
             align-items: center;
             gap: 8px;
             flex-wrap: wrap;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
         }
         .tour-bar-title {
-            font-size: 0.96rem;
+            font-size: 0.94rem;
             font-weight: 700;
-            color: #f0fdfa;
-        }
-        .tour-bar-cue {
-            font-size: 0.84rem;
-            color: #99f6e4;
-            margin-top: 4px;
+            color: #fef3c7;
         }
         .tour-progress-bg {
             height: 6px;
-            background: #1e293b;
+            background: #3b2d13;
             border-radius: 999px;
             overflow: hidden;
             margin-top: 6px;
         }
         .tour-progress-fg {
             height: 100%;
-            background: linear-gradient(90deg, #2dd4bf, #38bdf8);
+            background: linear-gradient(90deg, #f59e0b, #fbbf24);
             border-radius: 999px;
         }
         .tour-spot {
-            background: linear-gradient(180deg, #102a3c 0%, #111c30 100%);
-            border: 2px solid #2dd4bf;
-            box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.14);
-            border-radius: 12px;
+            background: #211808;
+            border: 1.5px dashed #f59e0b;
+            border-left: 5px solid #f59e0b;
+            border-radius: 10px;
             padding: 13px 16px;
             margin: 10px 0 12px;
         }
@@ -749,13 +822,13 @@ def render_app() -> None:
             align-items: center;
             gap: 8px;
             flex-wrap: wrap;
-            margin-bottom: 6px;
+            margin-bottom: 7px;
         }
         .tour-badge {
-            background: #0f3a36;
-            border: 1px solid #2dd4bf;
-            color: #99f6e4;
-            font-size: 0.74rem;
+            background: #3b2806;
+            border: 1px solid #f59e0b;
+            color: #fde68a;
+            font-size: 0.72rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
@@ -764,39 +837,39 @@ def render_app() -> None:
         }
         .tour-step-pill {
             font-size: 0.76rem;
-            color: #7dd3fc;
+            color: #fcd34d;
             font-weight: 600;
         }
         .tour-title {
             font-size: 1.02rem;
             font-weight: 700;
-            color: #f8fafc;
+            color: #fffbeb;
             margin-bottom: 6px;
         }
         .tour-body {
             font-size: 0.89rem;
-            line-height: 1.5;
-            color: #e2e8f0;
-            margin-bottom: 8px;
+            line-height: 1.52;
+            color: #f1f5f9;
+            margin-bottom: 9px;
         }
         .tour-concept {
-            background: rgba(56, 189, 248, 0.10);
-            border-left: 3px solid #38bdf8;
+            background: rgba(245, 158, 11, 0.10);
+            border-left: 3px solid #fbbf24;
             border-radius: 6px;
             padding: 8px 11px;
             font-size: 0.85rem;
-            line-height: 1.48;
-            color: #e0f2fe;
+            line-height: 1.5;
+            color: #fef3c7;
         }
         .tour-mission {
-            background: rgba(74, 222, 128, 0.10);
-            border-left: 3px solid #4ade80;
+            background: rgba(251, 191, 36, 0.14);
+            border: 1px solid rgba(245, 158, 11, 0.45);
             border-radius: 6px;
             padding: 8px 11px;
-            margin-top: 8px;
+            margin-top: 9px;
             font-size: 0.86rem;
             line-height: 1.48;
-            color: #dcfce7;
+            color: #fffbeb;
         }
         </style>
         """,
@@ -809,7 +882,7 @@ def render_app() -> None:
         "do **Prof. Dr. Ahirton Lopes** "
         "([repositório original](https://github.com/ahirtonlopes/AI-and-Robotics-Trends) · "
         "[notebook Demo 1](https://github.com/ahirtonlopes/AI-and-Robotics-Trends/blob/main/Notebooks/Demo1_URL_Phishing_Classifier.ipynb)). "
-        "Novo no assunto? Comece pelo **`🧭 Tour Guiado`** abaixo!"
+        "Use o **🧭 Tour Guiado** para um roteiro passo a passo ou explore os cenários livremente."
     )
 
     # Detecta qual preset corresponde aos parâmetros aplicados atualmente
@@ -836,11 +909,11 @@ def render_app() -> None:
     with s1:
         if tour_step == 0:
             st.button(
-                "🧭 Tour Guiado (Comece aqui!)",
+                "🧭 Tour Guiado (Passo a passo)",
                 key="btn_tour_start",
                 use_container_width=True,
                 on_click=start_tour,
-                help="Roteiro interativo passo a passo: guia você por cada parte da página explicando tudo do zero!",
+                help="Modo guiado em 6 passos: destaca exatamente onde olhar na tela e explica os conceitos sem pressupor conhecimento prévio.",
             )
         else:
             st.button(
@@ -894,20 +967,19 @@ def render_app() -> None:
             help="Melhor modelo da Demo 1: quebra URLs em pedaços de 2 a 4 letras + pesos balanceados.",
         )
 
-    # Barra de controle no topo quando o Tour Guiado está ativo
+    # Barra compacta de controle no topo quando o Tour Guiado está ativo
     if tour_step > 0:
-        t_title, t_cue = TOUR_META[tour_step]
+        t_title = TOUR_META[tour_step]
         pct = int(round((tour_step / TOUR_TOTAL_STEPS) * 100))
         st.markdown(
             '<div class="tour-bar">'
             f'<div class="tour-bar-top"><span class="tour-bar-title">🧭 Tour Guiado — Passo {tour_step} de {TOUR_TOTAL_STEPS}: {t_title}</span>'
             f'<span class="tour-step-pill">{pct}% concluído</span></div>'
-            f'<div class="tour-bar-cue">{t_cue}</div>'
             f'<div class="tour-progress-bg"><div class="tour-progress-fg" style="width:{pct}%;"></div></div>'
             '</div>',
             unsafe_allow_html=True,
         )
-        tn1, tn2, tn3 = st.columns([1.0, 1.3, 0.9])
+        tn1, tn2, tn3 = st.columns([1.0, 1.4, 0.9])
         with tn1:
             st.button(
                 "⬅️ Passo anterior",
@@ -928,7 +1000,7 @@ def render_app() -> None:
                     args=(tour_step + 1,),
                 )
             else:
-                if st.button("🧠 Ir para o Quiz (Guia de Estudo)", key="btn_top_quiz", type="primary", use_container_width=True):
+                if st.button("🧠 Fazer o Quiz (Guia de Estudo)", key="btn_top_quiz", type="primary", use_container_width=True):
                     show_study_guide()
         with tn3:
             st.button("✖️ Sair do tour", key="btn_top_exit", use_container_width=True, on_click=end_tour)
@@ -936,110 +1008,20 @@ def render_app() -> None:
     glossary_slot = st.empty()
     if show_glossary:
         glossary_slot.markdown(
-            """
-            <div class="gloss-grid">
-              <div class="gloss-card"><strong>Acurácia</strong>% de acertos totais. Engana em base desbalanceada (dizer "legítimo" para tudo já dá ~85%).</div>
-              <div class="gloss-card"><strong>Recall</strong>Dos ataques reais, quantos o alarme pegou. Métrica mais crítica em segurança.</div>
-              <div class="gloss-card"><strong>Precision</strong>Dos alertas emitidos, quantos eram ataque real. Mede o ruído (falsos positivos) no SOC.</div>
-              <div class="gloss-card"><strong>Limiar (Threshold)</strong>Nota de corte (0 a 1). Acima bloqueia; abaixo libera. Controla o trade-off Recall × FP.</div>
-              <div class="gloss-card"><strong>Falso Negativo (FN)</strong>Ataque real liberado como legítimo (o alarme não tocou com o ladrão dentro).</div>
-              <div class="gloss-card"><strong>Falso Positivo (FP)</strong>Site legítimo bloqueado por engano (alarme tocou à toa).</div>
-              <div class="gloss-card"><strong>TF-IDF</strong>Converte texto da URL em números, dando peso maior a pedaços raros e distintivos.</div>
-              <div class="gloss-card"><strong>Regressão Logística</strong>Modelo transparente que soma pesos de cada pedaço para calcular o risco (0–100%).</div>
-            </div>
-            """,
+            '<div class="gloss-grid">'
+            '<div class="gloss-card"><strong>Acurácia</strong>% de acertos totais. Engana em base desbalanceada (dizer "legítimo" para tudo já dá ~85%).</div>'
+            '<div class="gloss-card"><strong>Recall</strong>Dos ataques reais, quantos o alarme pegou. Métrica mais crítica em segurança.</div>'
+            '<div class="gloss-card"><strong>Precision</strong>Dos alertas emitidos, quantos eram ataque real. Mede o ruído (falsos positivos) no SOC.</div>'
+            '<div class="gloss-card"><strong>Limiar (Threshold)</strong>Nota de corte (0 a 1). Acima bloqueia; abaixo libera. Controla o trade-off Recall × FP.</div>'
+            '<div class="gloss-card"><strong>Falso Negativo (FN)</strong>Ataque real liberado como legítimo (o alarme não tocou com o ladrão dentro).</div>'
+            '<div class="gloss-card"><strong>Falso Positivo (FP)</strong>Site legítimo bloqueado por engano (alarme tocou à toa).</div>'
+            '<div class="gloss-card"><strong>TF-IDF</strong>Converte texto da URL em números, dando peso maior a pedaços raros e distintivos.</div>'
+            '<div class="gloss-card"><strong>Regressão Logística</strong>Modelo transparente que soma pesos de cada pedaço para calcular o risco (0–100%).</div>'
+            '</div>',
             unsafe_allow_html=True,
         )
 
-    # Painel de parâmetros em formulário: só retreina quando o usuário clicar em "Treinar"!
-    with st.expander("⚙️ Personalizar Parâmetros (Dados, TF-IDF e Regressão Logística)", expanded=False):
-        with st.form("params_form", border=False):
-            col_d, col_v, col_m = st.columns(3)
-
-            with col_d:
-                st.markdown("**1. Dados & Pré-processamento**")
-                f_sample_size = st.select_slider(
-                    "Tamanho da amostra",
-                    options=[20000, 50000, 100000, 150000],
-                    key="f_sample_size",
-                    format_func=lambda x: f"{x // 1000}k URLs",
-                    help="Quantas URLs da base usar no treino+teste. 50k é rápido (~2s) e excelente para experimentar.",
-                )
-                f_clean_url = st.checkbox(
-                    "Padronizar URL (http/https/www)",
-                    key="f_clean_url",
-                    help="Deixa tudo minúsculo e remove http://, https://, www. e barra final para evitar atalhos artificiais.",
-                )
-                f_dedup = st.checkbox(
-                    "Remover URLs duplicadas",
-                    key="f_dedup",
-                    help="Evita que a mesma URL caia no treino e no teste ('colar na prova') inflando a nota.",
-                )
-                f_stratify = st.checkbox(
-                    "Divisão estratificada",
-                    key="f_stratify",
-                    help="Mantém a mesma proporção (~15%) de URLs maliciosas no treino e no teste.",
-                )
-                f_test_size = st.slider(
-                    "Proporção de teste",
-                    0.10, 0.40, step=0.05, key="f_test_size",
-                    help="Fatia escondida do modelo para a 'prova final' (padrão: 20%, regra 80/20).",
-                )
-                f_seed = st.number_input(
-                    "Seed (semente aleatória)",
-                    min_value=0, max_value=9999, step=1, key="f_seed",
-                    help="Fixa o sorteio para que repetir o experimento dê sempre o mesmo resultado.",
-                )
-
-            with col_v:
-                st.markdown("**2. Vetorização (TF-IDF)**")
-                f_analyzer = st.selectbox(
-                    "Analisador (como quebra a URL)",
-                    options=["word", "char", "char_wb"],
-                    key="f_analyzer",
-                    help="'word' olha palavras inteiras; 'char' olha pedaços de letras pela URL toda (captura paypa1, amaz0n); 'char_wb' gera pedaços apenas dentro dos limites de cada palavra.",
-                )
-                c1, c2 = st.columns(2)
-                f_ngram_min = c1.number_input(
-                    "N-gram mín", min_value=1, max_value=5, key="f_ngram_min",
-                    help="Menor tamanho de pedaço extraído (ex.: 2 em char gera pares de letras).",
-                )
-                f_ngram_max = c2.number_input(
-                    "N-gram máx", min_value=1, max_value=5, key="f_ngram_max",
-                    help="Maior tamanho de pedaço extraído (ex.: 2 a 4 cria blocos de 2, 3 e 4 letras).",
-                )
-                f_max_features = st.slider(
-                    "Vocabulário máximo",
-                    10000, 150000, step=10000, key="f_max_features",
-                    help="Limite de pedaços/palavras diferentes memorizados pelo TF-IDF.",
-                )
-                f_sublinear_tf = st.checkbox(
-                    "sublinear_tf (escala log)",
-                    key="f_sublinear_tf",
-                    help="Usa escala logarítmica na repetição de um mesmo pedaço dentro da URL.",
-                )
-
-            with col_m:
-                st.markdown("**3. Regressão Logística**")
-                f_balanced = st.checkbox(
-                    'class_weight="balanced"',
-                    key="f_balanced",
-                    help="Faz errar um ataque (classe rara, ~15%) pesar ~5,5x mais no treino. Sobe o Recall, mas aumenta FP.",
-                )
-                f_c_val = st.slider(
-                    "Regularização (C)",
-                    0.1, 10.0, step=0.1, key="f_c_val",
-                    help="Menor C = modelo mais conservador; maior C = ajusta mais forte aos dados de treino.",
-                )
-
-            st.form_submit_button(
-                "🚀 Treinar com estes parâmetros",
-                type="primary",
-                use_container_width=True,
-                on_click=apply_form,
-            )
-
-    # Usa sempre os parâmetros aplicados (do último Preset ou do botão "Treinar")
+    # Usa sempre os parâmetros aplicados (do último Preset, do Tour ou do botão "Treinar")
     cfg = st.session_state.applied
     sample_size = cfg["sample_size"]
     clean_url = cfg["clean_url"]
@@ -1072,7 +1054,329 @@ def render_app() -> None:
         seed=int(seed),
     )
 
+    y_test = result["y_test"]
+    probs_test = result["probs_test"]
+    base = result["baseline"]
     ds = result["data_stats"]
+
+    # =========================================================================
+    # MODO PALCO FOCADO (quando Tour Guiado está ativo: zero rolagem cega!)
+    # =========================================================================
+    if tour_step > 0:
+        threshold = float(st.session_state.threshold)
+        m = compute_metrics(y_test, (probs_test >= threshold).astype(int))
+
+        if tour_step == 1:
+            render_sim_label("Painel de Resultados — Preset 1: Base (palavras inteiras)")
+            render_kpi_grid(m, base, focus_keys={"acc", "rec", "fn"})
+            render_tour_spotlight(
+                step=1,
+                badge="👆 Olhe os 3 blocos destacados em âmbar acima",
+                title="Por que 94% de Acurácia aqui esconde um problema sério?",
+                body_html=(
+                    f"O simulador está rodando o <strong>Preset 1</strong> (o modelo mais simples, que lê apenas palavras inteiras da URL). "
+                    f"Olhe para o bloco <strong>Acurácia ({m['accuracy']:.1%})</strong> acima: isoladamente, o número parece alto.<br><br>"
+                    f"<strong>O que precisa ser observado junto:</strong> na prova final temos <strong>{m['total_legit']:,} links normais (~85%)</strong> e "
+                    f"<strong>{m['total_attacks']:,} ataques (~15%)</strong>. Um sistema preguiçoso que <em>nunca</em> bloqueasse nada "
+                    f"(respondesse 'legítimo' para 100% dos links) já acertaria <strong>{base['accuracy']:.1%}</strong>. "
+                    f"Olhando o bloco vermelho destacado <strong>Passaram (FN): {m['fn']:,} ataques reais passaram sem bloqueio</strong> — "
+                    f"deixando o <strong>Recall</strong> em apenas <strong>{m['recall']:.1%}</strong> (mais de 1 em cada 3 ataques escapou)."
+                ),
+                concept_html=(
+                    f"<strong>Conceitos em jogo nos 3 blocos destacados acima:</strong><br>"
+                    f"• <strong>Acurácia ({m['accuracy']:.1%}):</strong> percentual de acertos totais. Em bases desbalanceadas, a classe majoritária (85% normais) mascara os erros nos ataques. "
+                    f"(<em>Baseline preguiçoso = {base['accuracy']:.1%}</em> é a referência mínima de um chute constante.)<br>"
+                    f"• <strong>Recall ({m['recall']:.1%}):</strong> dos {m['total_attacks']:,} ataques reais do teste, quantos % o modelo detectou ({m['tp']:,} ÷ {m['total_attacks']:,}).<br>"
+                    f"• <strong>Passaram — FN ({m['fn']:,}):</strong> Falso Negativo = ataque real liberado por engano."
+                ),
+                mission_html=(
+                    "<strong>Pergunta de verificação:</strong> olhando os 3 blocos destacados acima, faz sentido aprovar este modelo para produção com base nos 94% de Acurácia?"
+                ),
+            )
+            q1_ans = st.radio(
+                "Resposta (Passo 1):",
+                options=[
+                    "Sim — 94% de acurácia já indica desempenho adequado",
+                    "Não — o Recall está baixo e centenas de ataques reais estão passando direto (FN)",
+                ],
+                index=None,
+                key="tour_q1",
+            )
+            if q1_ans is not None:
+                if q1_ans.startswith("Não"):
+                    st.success(f"**Correto.** Com **{m['fn']:,} ataques passando direto** (Recall de {m['recall']:.1%}), a acurácia de {m['accuracy']:.1%} não justifica colocar o modelo em produção. Avance para o **Passo 2** para ver esses mesmos erros separados na Matriz de Confusão.")
+                else:
+                    st.error(f"**Incorreto.** Apesar da acurácia de {m['accuracy']:.1%}, **{m['fn']:,} ataques reais passaram sem bloqueio** (Recall de apenas {m['recall']:.1%}). Em segurança, acurácia isolada mascara falhas na classe minoritária. Avance para o **Passo 2** para ver isso na Matriz de Confusão.")
+
+        elif tour_step == 2:
+            c_left, c_right = st.columns([1.05, 1.25])
+            with c_left:
+                render_sim_label("Matriz de Confusão — Preset 1 (mesmos dados do Passo 1)")
+                st.pyplot(plot_confusion_matrix(m), use_container_width=True)
+            with c_right:
+                render_tour_spotlight(
+                    step=2,
+                    badge="👈 Olhe os 4 quadrados do simulador ao lado",
+                    title="Como ler a Matriz de Confusão",
+                    body_html=(
+                        "A <strong>Matriz de Confusão</strong> abre os resultados em 4 caixas separando acertos e erros por tipo. "
+                        "A regra de leitura é fixa: a <strong>linha</strong> mostra o que o link <strong>ERA na realidade</strong>; a <strong>coluna</strong> mostra o que o <strong>modelo previu</strong>:<br><br>"
+                        f"• <strong>Superior esquerdo ({m['tn']:,} OK):</strong> era legítimo e o modelo liberou.<br>"
+                        f"• <strong>Superior direito ({m['fp']:,} Alarme falso — FP):</strong> era legítimo, mas o modelo bloqueou por engano (gera ruído no SOC e impacto ao usuário).<br>"
+                        f"• <strong>Inferior esquerdo em vermelho ({m['fn']:,} Passou! — FN):</strong> era ataque real, mas o modelo liberou — onde ocorre o incidente.<br>"
+                        f"• <strong>Inferior direito ({m['tp']:,} Ataque pego!):</strong> era ataque real e o modelo bloqueou."
+                    ),
+                    concept_html=(
+                        f"<strong>Leitura analítica dos erros:</strong> há apenas <strong>{m['fp']:,} alarmes falsos</strong>, contra <strong>{m['fn']:,} ataques liberados</strong>. "
+                        "O modelo está excessivamente conservador para emitir alertas. No <strong>Passo 3</strong>, veremos o motivo estatístico disso e como ajustar."
+                    ),
+                )
+
+        elif tour_step == 3:
+            render_sim_label("Painel de Resultados — Preset 2: + Balanceado (ativo)")
+            render_kpi_grid(m, base, focus_keys={"rec", "prec", "fn", "fp"})
+            render_tour_spotlight(
+                step=3,
+                badge="👆 Compare os 4 blocos destacados acima",
+                title="Por que o modelo ignorou tantos ataques — e o efeito do Balanceamento",
+                body_html=(
+                    "<strong>Causa no Passo 1:</strong> na base de treino há quase <strong>6 links normais para cada 1 ataque</strong> (85% vs 15%). "
+                    "Na função de erro padrão, errar um link legítimo e errar um ataque têm o <strong>mesmo peso (1)</strong> — então, na dúvida, o algoritmo favorece a classe majoritária ('legítimo').<br><br>"
+                    f"<strong>O que mudou no Preset 2 (+ Balanceado):</strong> ativamos <code>class_weight='balanced'</code>, instruindo o treino a punir erros em ataques com peso ~5,5× maior.<br><br>"
+                    f"<strong>Resultado nos 4 blocos destacados acima:</strong> o <strong>Recall subiu para {m['recall']:.1%}</strong> e <strong>Passaram (FN)</strong> caiu para <strong>{m['fn']:,}</strong>. "
+                    f"<strong>Efeito colateral:</strong> <strong>Falsos (FP)</strong> subiu para <strong>{m['fp']:,}</strong> sites legítimos bloqueados por engano, "
+                    f"reduzindo a <strong>Precision</strong> para <strong>{m['precision']:.1%}</strong>."
+                ),
+                concept_html=(
+                    "<strong>Conceitos em jogo:</strong><br>"
+                    "• <strong>Precision:</strong> de todos os alertas emitidos pelo sistema, quantos % eram ataques reais (mede o volume de trabalho desperdiçado no SOC).<br>"
+                    "• <strong>Trade-off:</strong> aumentar a sensibilidade eleva o Recall, mas quase sempre eleva também os falsos positivos (FP). "
+                    "No <strong>Passo 4</strong>, vamos alterar a forma como o texto da URL é representado para melhorar o detector sem depender só de sensibilidade."
+                ),
+            )
+
+        elif tour_step == 4:
+            render_sim_label("Painel de Resultados — Preset 3: + N-gramas 2–4 chars (ativo)")
+            render_kpi_grid(m, base, focus_keys={"rec", "f1", "fn"})
+            render_tour_spotlight(
+                step=4,
+                badge="👆 Veja a mudança nos 3 blocos destacados acima",
+                title="Por que fatiar a URL em pedaços de letras supera ler palavras inteiras",
+                body_html=(
+                    "Nos passos anteriores, o modelo lia apenas <strong>palavras inteiras</strong> (<code>word</code>). "
+                    "Quando um atacante registra <code>paypa1-secure-login.com</code> (trocando <code>l</code> por <code>1</code>), o token <code>'paypa1'</code> "
+                    "não existe no vocabulário de palavras conhecidas — o sinal se perde.<br><br>"
+                    f"<strong>O que mudou no Preset 3 (+ N-gramas 2–4 chars):</strong> o texto da URL foi fatiado em <strong>sequências de 2, 3 e 4 caracteres</strong> "
+                    f"(<code>'pa'</code>, <code>'ay'</code>, <code>'pa1'</code>, <code>'ypa1'</code>, <code>'ogin'</code>, <code>'/wp-'</code>). "
+                    f"Mesmo em palavras inventadas ou ofuscadas, esses subpedaços preservam o padrão suspeito.<br><br>"
+                    f"<strong>Resultado nos blocos destacados acima:</strong> o <strong>Recall subiu para {m['recall']:.1%}</strong> ({m['tp']:,} de {m['total_attacks']:,} ataques pegos), "
+                    f"<strong>Passaram (FN)</strong> caiu para <strong>{m['fn']:,}</strong> e o <strong>F1-Score</strong> chegou a <strong>{m['f1']:.1%}</strong>."
+                ),
+                concept_html=(
+                    "<strong>Conceitos em jogo (TF-IDF, N-gramas e F1-Score):</strong><br>"
+                    "• <strong>TF-IDF:</strong> converte os pedaços de texto em números, dando peso maior a padrões raros e discriminativos (<code>.exe</code>, <code>/wp-</code>) e peso menor a termos genéricos (<code>.com</code>).<br>"
+                    "• <strong>N-gramas de caracteres (2–4):</strong> fatiamento deslizante do texto em blocos de 2 a 4 letras.<br>"
+                    "• <strong>F1-Score:</strong> média harmônica entre Precision e Recall — só fica alta quando ambas as métricas têm bom desempenho."
+                ),
+            )
+
+        elif tour_step == 5:
+            render_sim_label("Controle de Limiar + Painel de Resultados — Preset 3")
+            threshold = st.slider(
+                "Limiar de Decisão (Threshold) em Tempo Real — arraste para testar (ex.: 0.20 vs 0.85):",
+                min_value=0.05, max_value=0.99, step=0.01, key="threshold",
+                help="Nota de corte de 0 a 1: acima dela o sistema bloqueia a URL. Menor = pega mais ataques (+Recall) e gera mais alarmes falsos (+FP).",
+            )
+            m = compute_metrics(y_test, (probs_test >= threshold).astype(int))
+            render_kpi_grid(m, base, focus_keys={"rec", "prec", "fn", "fp"})
+
+            moved = abs(float(threshold) - 0.50) >= 0.05
+            if moved:
+                mission_txt = (
+                    f"<strong>Efeito observado no limiar {threshold:.2f} (sem retreinar o modelo):</strong> "
+                    f"Recall = <strong>{m['recall']:.1%}</strong> (<strong>{m['fn']:,} FN</strong>) · "
+                    f"Precision = <strong>{m['precision']:.1%}</strong> (<strong>{m['fp']:,} FP</strong>). "
+                    "Teste também o extremo oposto (ex.: 0.20 vs 0.85) para comparar o custo operacional de cada escolha."
+                )
+            else:
+                mission_txt = (
+                    "<strong>Experimento prático:</strong> arraste o controle <strong>Limiar de Decisão</strong> acima para "
+                    "<strong>0.20</strong> e depois para <strong>0.85</strong>. Observe a <strong>linha tracejada amarela</strong> se deslocar no gráfico à esquerda e o impacto imediato em FN e FP."
+                )
+            c5_l, c5_r = st.columns([1.05, 1.25])
+            with c5_l:
+                render_sim_label("Gráfico Trade-off por Limiar (Recall × Precision)")
+                st.pyplot(plot_tradeoff_curve(result["curve"], threshold), use_container_width=True)
+            with c5_r:
+                render_tour_spotlight(
+                    step=5,
+                    badge="👈 Olhe o gráfico ao lado e ajuste o controle acima",
+                    title="Como o Limiar (Threshold) aparece no gráfico",
+                    body_html=(
+                        "Para cada link, o modelo calcula uma <strong>probabilidade de 0% a 100%</strong>. "
+                        "O <strong>Limiar</strong> é a nota de corte escolhida pela operação (padrão <code>0.50</code>): acima bloqueia; abaixo libera.<br><br>"
+                        "<strong>Leitura das duas curvas no gráfico à esquerda:</strong><br>"
+                        "• <strong>Linha verde (Recall):</strong> deslocando o limiar para a <strong>esquerda</strong> (valores baixos), o Recall sobe — mais ataques bloqueados.<br>"
+                        "• <strong>Linha azul (Precision):</strong> deslocando para a esquerda, a Precision <strong>cai</strong> (mais alarmes falsos); deslocando para a <strong>direita</strong>, a Precision se aproxima de 100%, mas o Recall despenca."
+                    ),
+                    concept_html=(
+                        "<strong>Decisão de negócio:</strong> não existe um limiar único ótimo para todas as empresas. "
+                        "Transações financeiras críticas tendem a operar com limiar mais baixo; filtros de e-mail corporativo de alto volume tendem a exigir limiar mais alto."
+                    ),
+                    mission_html=mission_txt,
+                )
+
+        elif tour_step == 6:
+            render_tour_spotlight(
+                step=6,
+                badge="👇 Inspecione o Testador Ao Vivo e os Pesos abaixo",
+                title="Auditando o modelo: o que ele aprendeu e como decide em uma URL",
+                body_html=(
+                    "A <strong>Regressão Logística</strong> é um modelo linear transparente: funciona como uma soma ponderada. "
+                    "Cada pedaço da URL recebe um peso — positivo empurra para <strong>MALICIOSO</strong>, negativo empurra para <strong>LEGÍTIMO</strong>. "
+                    "No <strong>Testador Ao Vivo</strong> abaixo, você vê os pedaços extraídos da URL e exatamente quais empurraram a decisão para cada lado."
+                ),
+                concept_html=(
+                    "<strong>Ponto de auditoria em Cyber Security:</strong> se após sair do tour você aumentar a amostra para <strong>150k</strong> em <em>Personalizar Parâmetros</em>, "
+                    "verá termos como <code>'2015'</code> (malicioso) e <code>'mysp'</code> (MySpace, legítimo) entre os maiores pesos — evidência de que o modelo também memoriza artefatos temporais da coleta (tema da <strong>Demo 2</strong>)."
+                ),
+                mission_html=(
+                    "<strong>Teste prático:</strong> substitua a URL abaixo por um domínio real ou por um link de phishing fictício para observar a mudança de risco e dos pesos. "
+                    "Ao finalizar, abra o <strong>Quiz</strong> no botão do topo ou clique em <strong>Sair do tour</strong> para usar o simulador completo."
+                ),
+            )
+            render_sim_label("Testador Ao Vivo — Explicabilidade por URL")
+            user_url = st.text_input(
+                "Digite qualquer URL (real ou inventada) para testar:",
+                value="paypa1-secure-login.com/verify/account",
+                key="tour_live_url",
+            )
+            if user_url.strip():
+                exp = explain_url(result["modelo"], result["vec"], bool(clean_url), user_url.strip(), threshold)
+                if exp["verdict"] == "BLOQUEAR":
+                    st.error(f"**Risco estimado: {exp['prob']:.1%} — Decisão: BLOQUEAR** (limiar {threshold:.2f}) · URL limpa: `{exp['cleaned']}`")
+                else:
+                    st.success(f"**Risco estimado: {exp['prob']:.1%} — Decisão: LIBERAR** (limiar {threshold:.2f}) · URL limpa: `{exp['cleaned']}`")
+                preview_toks = ", ".join(repr(t) for t in exp["tokens"][:18]) + (", ..." if len(exp["tokens"]) > 18 else "")
+                st.caption(
+                    f"Pedaços extraídos (`{analyzer}`): `{preview_toks}` · **{exp['unique_tokens']}** únicos (**{exp['matched']}** no vocabulário; intercepto = `{exp['intercept']}`)."
+                )
+                e1, e2 = st.columns(2)
+                with e1:
+                    st.markdown("**Pedaços que EMPURRARAM para MALICIOSO**")
+                    st.dataframe(pd.DataFrame(exp["push_mal"]), hide_index=True, use_container_width=True) if exp["push_mal"] else st.caption("Nenhum sinal malicioso.")
+                with e2:
+                    st.markdown("**Pedaços que EMPURRARAM para LEGÍTIMO**")
+                    st.dataframe(pd.DataFrame(exp["push_leg"]), hide_index=True, use_container_width=True) if exp["push_leg"] else st.caption("Nenhum sinal legítimo.")
+            with st.expander("🔍 Ver Top 12 sinais gerais que o modelo aprendeu na base inteira", expanded=False):
+                w1, w2 = st.columns(2)
+                with w1:
+                    st.markdown("**Top MALICIOSO** *(pesos positivos)*")
+                    st.dataframe(result["top_mal"], hide_index=True, use_container_width=True)
+                with w2:
+                    st.markdown("**Top LEGÍTIMO** *(pesos negativos)*")
+                    st.dataframe(result["top_leg"], hide_index=True, use_container_width=True)
+
+        st.divider()
+        st.caption(
+            "**Créditos:** adaptado do material aberto do **Prof. Dr. Ahirton Lopes** — "
+            "[ahirtonlopes/AI-and-Robotics-Trends](https://github.com/ahirtonlopes/AI-and-Robotics-Trends) "
+            "(MBA em Cyber Security — FIAP, turma 11SEGR). "
+            "Base de dados: Kaggle URL Dataset (`antonyj453/urldataset`). "
+            "Código desta adaptação interativa em [ztgustavo/demo1-phishing-lab](https://github.com/ztgustavo/demo1-phishing-lab) sob licença MIT."
+        )
+        return
+
+    # =========================================================================
+    # MODO EXPLORAÇÃO LIVRE (tour_step == 0: simulador completo!)
+    # =========================================================================
+    with st.expander("⚙️ Personalizar Parâmetros (Dados, TF-IDF e Regressão Logística)", expanded=False):
+        with st.form("params_form", border=False):
+            col_d, col_v, col_m = st.columns(3)
+
+            with col_d:
+                st.markdown("**1. Dados & Pré-processamento**")
+                st.select_slider(
+                    "Tamanho da amostra",
+                    options=[20000, 50000, 100000, 150000],
+                    key="f_sample_size",
+                    format_func=lambda x: f"{x // 1000}k URLs",
+                    help="Quantas URLs da base usar no treino+teste. 50k é rápido (~2s) e excelente para experimentar.",
+                )
+                st.checkbox(
+                    "Padronizar URL (http/https/www)",
+                    key="f_clean_url",
+                    help="Deixa tudo minúsculo e remove http://, https://, www. e barra final para evitar atalhos artificiais.",
+                )
+                st.checkbox(
+                    "Remover URLs duplicadas",
+                    key="f_dedup",
+                    help="Evita que a mesma URL caia no treino e no teste ('colar na prova') inflando a nota.",
+                )
+                st.checkbox(
+                    "Divisão estratificada",
+                    key="f_stratify",
+                    help="Mantém a mesma proporção (~15%) de URLs maliciosas no treino e no teste.",
+                )
+                st.slider(
+                    "Proporção de teste",
+                    0.10, 0.40, step=0.05, key="f_test_size",
+                    help="Fatia escondida do modelo para a 'prova final' (padrão: 20%, regra 80/20).",
+                )
+                st.number_input(
+                    "Seed (semente aleatória)",
+                    min_value=0, max_value=9999, step=1, key="f_seed",
+                    help="Fixa o sorteio para que repetir o experimento dê sempre o mesmo resultado.",
+                )
+
+            with col_v:
+                st.markdown("**2. Vetorização (TF-IDF)**")
+                st.selectbox(
+                    "Analisador (como quebra a URL)",
+                    options=["word", "char", "char_wb"],
+                    key="f_analyzer",
+                    help="'word' olha palavras inteiras; 'char' olha pedaços de letras pela URL toda (captura paypa1, amaz0n); 'char_wb' gera pedaços apenas dentro dos limites de cada palavra.",
+                )
+                c1, c2 = st.columns(2)
+                c1.number_input(
+                    "N-gram mín", min_value=1, max_value=5, key="f_ngram_min",
+                    help="Menor tamanho de pedaço extraído (ex.: 2 em char gera pares de letras).",
+                )
+                c2.number_input(
+                    "N-gram máx", min_value=1, max_value=5, key="f_ngram_max",
+                    help="Maior tamanho de pedaço extraído (ex.: 2 a 4 cria blocos de 2, 3 e 4 letras).",
+                )
+                st.slider(
+                    "Vocabulário máximo",
+                    10000, 150000, step=10000, key="f_max_features",
+                    help="Limite de pedaços/palavras diferentes memorizados pelo TF-IDF.",
+                )
+                st.checkbox(
+                    "sublinear_tf (escala log)",
+                    key="f_sublinear_tf",
+                    help="Usa escala logarítmica na repetição de um mesmo pedaço dentro da URL.",
+                )
+
+            with col_m:
+                st.markdown("**3. Regressão Logística**")
+                st.checkbox(
+                    'class_weight="balanced"',
+                    key="f_balanced",
+                    help="Faz errar um ataque (classe rara, ~15%) pesar ~5,5x mais no treino. Sobe o Recall, mas aumenta FP.",
+                )
+                st.slider(
+                    "Regularização (C)",
+                    0.1, 10.0, step=0.1, key="f_c_val",
+                    help="Menor C = modelo mais conservador; maior C = ajusta mais forte aos dados de treino.",
+                )
+
+            st.form_submit_button(
+                "🚀 Treinar com estes parâmetros",
+                type="primary",
+                use_container_width=True,
+                on_click=apply_form,
+            )
+
     unique_after_dedup = ds["total_raw"] - ds["dups_removed"]
     st.info(
         f"**Pipeline:** {ds['total_raw']:,} URLs brutas → **{ds['dups_removed']:,}** duplicatas removidas "
@@ -1081,46 +1385,6 @@ def render_app() -> None:
         f"Vocabulário: **{result['vocab_size']:,}** features · Tempo: **{result['elapsed_sec']}s**"
     )
 
-    # Spotlight do Passo 5 logo acima do controle de Limiar!
-    if tour_step == 5:
-        y_tmp = result["y_test"]
-        p_tmp = result["probs_test"]
-        m_tmp = compute_metrics(y_tmp, (p_tmp >= st.session_state.threshold).astype(int))
-        moved = abs(float(st.session_state.threshold) - 0.50) >= 0.05
-        if moved:
-            mission_txt = (
-                f"🎉 <strong>Olha que sensacional o que acabou de acontecer!</strong> Você puxou a nota de corte para <strong>{st.session_state.threshold:.2f}</strong> "
-                f"(sem precisar retreinar o modelo!) e veja o efeito imediato: o <strong>Recall</strong> foi para <strong>{m_tmp['recall']:.1%}</strong> "
-                f"(<strong>{m_tmp['fn']:,}</strong> ataques perdidos), enquanto os <strong>Alarmes Falsos (FP)</strong> foram para <strong>{m_tmp['fp']:,}</strong> "
-                f"(<strong>Precision {m_tmp['precision']:.1%}</strong>). "
-                "Agora pergunte a si mesmo: <em>no meu ambiente de trabalho, o que dói mais — esses ataques passando ou esses alarmes falsos?</em> "
-                "Tente puxar para o lado oposto também para sentir o contraste!"
-            )
-        else:
-            mission_txt = (
-                "🎯 <strong>Agora é sua vez de sentir na pele!</strong> Arraste a bolinha do controle <strong>Limiar de Decisão</strong> logo abaixo primeiro para "
-                "<strong>0.20</strong> (alarme super sensível) e depois para <strong>0.85</strong> (só bloqueia com quase certeza). "
-                "Enquanto arrasta, olhe a <strong>linha tracejada amarela</strong> andar no gráfico da direita e os cartões <strong>Passaram (FN)</strong> e <strong>Falsos (FP)</strong> mudarem na hora!"
-            )
-        render_tour_spotlight(
-            step=5,
-            badge="👇 Sua vez — mexa no controle logo abaixo",
-            title="Sabe o tal do 'Limiar (Threshold)'? Veja ele ao vivo no gráfico!",
-            body_html=(
-                "Para cada URL, o modelo não responde direto 'é golpe' ou 'é seguro' — ele devolve uma <strong>nota de risco de 0% a 100%</strong>. "
-                "O <strong>Limiar (Threshold)</strong> é a nota de corte que <em>você</em> escolhe (o padrão é <code>0.50</code> = 50%): acima dela o sistema bloqueia; abaixo, libera.<br><br>"
-                "<strong>Como ler o gráfico da direita (Trade-off por Limiar) com olhos de especialista:</strong><br>"
-                "• A <strong>linha verde (Recall)</strong> mostra quantos % dos ataques pegamos — quanto mais você vai para a <strong>esquerda</strong> (limiar baixo), mais alta ela sobe!<br>"
-                "• A <strong>linha azul (Precision)</strong> mostra quantos % dos alertas eram ataque de verdade — quando você vai para a esquerda, ela <strong>cai</strong> (mais alarmes falsos no SOC); quando vai para a <strong>direita</strong>, ela sobe perto de 100%, mas a verde despenca!"
-            ),
-            concept_html=(
-                "<strong>💡 O que você percebe aqui:</strong> escolher o limiar não é uma conta puramente matemática — é uma <strong>decisão de risco do negócio</strong>! "
-                "Um banco protegendo Pix/transferências puxa o limiar mais para a esquerda (prefere revisar um alarme falso a perder dinheiro). "
-                "Já um filtro de e-mail para milhões de clientes puxa mais para a direita (não pode bloquear o e-mail legítimo de todo mundo)."
-            ),
-            mission_html=mission_txt,
-        )
-
     # Controle de limiar em tempo real (sem retreinar!)
     threshold = st.slider(
         "Limiar de Decisão (Threshold) em Tempo Real — arraste sem retreinar!",
@@ -1128,10 +1392,7 @@ def render_app() -> None:
         help="Nota de corte de 0 a 1: acima dela o sistema bloqueia a URL. Menor = pega mais ataques (+Recall) e gera mais alarmes falsos (+FP).",
     )
 
-    y_test = result["y_test"]
-    probs_test = result["probs_test"]
     m = compute_metrics(y_test, (probs_test >= threshold).astype(int))
-    base = result["baseline"]
 
     # Registra no histórico da sessão quando mudar configuração de treino ou limiar
     sig = (sample_size, clean_url, dedup, stratify, test_size, seed, analyzer, ngram_min, ngram_max, max_features, sublinear_tf, balanced, c_val, round(threshold, 2))
@@ -1154,103 +1415,8 @@ def render_app() -> None:
         })
         st.session_state.history = st.session_state.history[:12]
 
-    # Spotlights dos Passos 1, 3 e 4 logo acima dos 6 KPIs!
-    if tour_step == 1:
-        render_tour_spotlight(
-            step=1,
-            badge="👇 Olhe os 6 cartões logo abaixo",
-            title="Olha que interessante: por que 94% de Acurácia aqui é uma armadilha?",
-            body_html=(
-                f"Acabamos de carregar o <strong>Preset 1</strong> — o modelo mais simples possível, que lê só palavras inteiras da URL. "
-                f"Olhe para o 1º cartão abaixo: <strong>Acurácia de {m['accuracy']:.1%}</strong>. Para quem nunca viu ML, parece nota 9,4 na faculdade, né?<br><br>"
-                f"<strong>Agora veja o que uma mente de segurança enxerga na hora:</strong> nesta prova final temos <strong>{m['total_legit']:,} links normais (~85%)</strong> e "
-                f"<strong>{m['total_attacks']:,} links maliciosos (~15%)</strong>. Pense comigo: se eu colocasse um programa totalmente preguiçoso que <em>nunca</em> bloqueasse nada "
-                f"(respondesse 'seguro' para 100% dos links), quantos % ele acertaria só no chute? Exatamente <strong>{base['accuracy']:.1%}</strong>! "
-                f"É por isso que o cartão vermelho (<strong>PASSARAM — FN</strong>) acende o alerta: <strong>{m['fn']:,} ataques reais passaram pela porta da frente</strong> — "
-                f"quase 1 em cada 3 ataques escapou, deixando o <strong>Recall</strong> em apenas <strong>{m['recall']:.1%}</strong>!"
-            ),
-            concept_html=(
-                f"<strong>💡 Traduzindo os 4 nomes que apareceram nos cartões:</strong><br>"
-                f"• <strong>Baseline preguiçoso ({base['accuracy']:.1%}):</strong> é a régua mínima — o quanto um chute bobo já acertaria sem nenhuma inteligência.<br>"
-                f"• <strong>Acurácia ({m['accuracy']:.1%}):</strong> junta todos os acertos num balaio só (por isso a maioria legítima mascara os ataques perdidos).<br>"
-                f"• <strong>Falso Negativo — FN ({m['fn']:,}):</strong> ataque real que o sistema liberou por engano (o ladrão entrou e o alarme não tocou).<br>"
-                f"• <strong>Recall ({m['recall']:.1%}):</strong> dos {m['total_attacks']:,} ataques reais que existiam, quantos % conseguimos pegar ({m['tp']:,} ÷ {m['total_attacks']:,})."
-            ),
-            mission_html=(
-                "🤔 <strong>Pausa rápida de reflexão:</strong> olhando esses números agora, se um fornecedor te vendesse esse modelo dizendo 'tem 94% de acurácia!', você colocaria em produção?"
-            ),
-        )
-        q1_ans = st.radio(
-            "Sua resposta rápida (Passo 1):",
-            options=[
-                "Sim — 94% de acurácia já é excelente",
-                "Não — o Recall está baixo e centenas de ataques reais estão passando direto (FN)",
-            ],
-            index=None,
-            key="tour_q1",
-            horizontal=False,
-        )
-        if q1_ans is not None:
-            if q1_ans.startswith("Não"):
-                st.success("✅ **Perfeito! Você já está pensando como especialista em segurança!** Nunca aprove um detector olhando só Acurácia. Clique em **Próximo passo (2/6) ➡️** lá em cima para aprender a ler a Matriz de Confusão!")
-            else:
-                st.error(f"❌ **Pegadinha clássica!** Apesar dos {m['accuracy']:.1%} de acurácia, **{m['fn']:,} ataques reais passaram sem bloqueio** (Recall de apenas {m['recall']:.1%}). Em segurança, Acurácia sozinha esconde os ataques perdidos — clique em **Próximo passo (2/6) ➡️** para ver isso desenhado na Matriz de Confusão!")
-    elif tour_step == 3:
-        render_tour_spotlight(
-            step=3,
-            badge="👇 Compare os 6 cartões agora (Preset 2 ativo)",
-            title="Por que o modelo ignorou tantos ataques — e como consertar isso?",
-            body_html=(
-                "<strong>Pense como o algoritmo estava 'pensando' antes:</strong> na base de estudo, para cada 1 link malicioso existem quase <strong>6 links normais</strong> (85% vs 15%). "
-                "Na matemática padrão, errar um site normal e deixar passar um golpe têm a <strong>mesma multa (peso 1)</strong>. Então, na dúvida, o algoritmo prefere chutar 'normal'!<br><br>"
-                f"<strong>Veja o que fizemos automaticamente no Preset 2 (+ Balanceado):</strong> ligamos <code>class_weight='balanced'</code>. "
-                f"Em português claro, avisamos ao treino: <em>'cada ataque perdido vai te custar ~5,5 vezes mais caro do que um alarme falso!'</em><br><br>"
-                f"<strong>Olhe o resultado nos cartões logo abaixo:</strong> o <strong>Recall disparou para {m['recall']:.1%}</strong> e os ataques perdidos (<strong>FN</strong>) caíram pela metade (para <strong>{m['fn']:,}</strong>)! "
-                f"<strong>Só que repara no efeito colateral</strong> no cartão amarelo (<strong>Falsos — FP</strong>): os alarmes falsos subiram para <strong>{m['fp']:,}</strong> sites legítimos bloqueados por engano, "
-                f"derrubando a <strong>Precision</strong> para <strong>{m['precision']:.1%}</strong>."
-            ),
-            concept_html=(
-                "<strong>💡 Agora você consegue perceber na prática:</strong><br>"
-                "• <strong>Precision</strong> mede a saúde da fila do SOC: de todos os alertas que dispararam, quantos % eram ataque de verdade.<br>"
-                "• <strong>Trade-off (cabo de guerra):</strong> deixar o alarme mais sensível pega mais invasões (+Recall), mas faz o alarme tocar mais vezes à toa (+FP). "
-                "No próximo passo, vamos melhorar o jeito como o computador <em>lê</em> a URL para subir ainda mais o Recall!"
-            ),
-        )
-    elif tour_step == 4:
-        render_tour_spotlight(
-            step=4,
-            badge="👇 Veja o salto nos cartões (Preset 3 ativo)",
-            title="Por que fatiar a URL em pedaços de letras muda completamente o jogo?",
-            body_html=(
-                "Até o Passo 3, o modelo lia cada link igual a um dicionário escolar: separando <strong>palavras inteiras</strong> (<code>word</code>). "
-                "Pense comigo: o que acontece quando um atacante registra <code>paypa1-secure-login.com</code> (trocando a letra <code>l</code> pelo número <code>1</code>)? "
-                "Para o modelo de palavras inteiras, <code>'paypa1'</code> simplesmente <strong>não existe no dicionário dele</strong> — o truque passa batido!<br><br>"
-                f"<strong>Agora veja o que o Preset 3 (+ N-gramas 2–4 chars) fez:</strong> em vez de palavras inteiras, fatiou o link em <strong>bloquinhos de 2, 3 e 4 letras seguidas</strong> "
-                f"(<code>'pa'</code>, <code>'ay'</code>, <code>'pa1'</code>, <code>'ypa1'</code>, <code>'ogin'</code>, <code>'/wp-'</code>). "
-                f"Mesmo que o golpista invente uma palavra nova hoje de manhã, os <strong>pedaços</strong> dela denunciam o padrão de phishing!<br><br>"
-                f"<strong>Olhe o resultado nos cartões abaixo:</strong> o <strong>Recall saltou para {m['recall']:.1%}</strong> ({m['tp']:,} de {m['total_attacks']:,} ataques pegos!) — "
-                f"e repare que até a <strong>Acurácia ({m['accuracy']:.1%})</strong> e o <strong>F1-Score ({m['f1']:.1%})</strong> subiram juntos!"
-            ),
-            concept_html=(
-                "<strong>💡 Traduzindo TF-IDF e N-gramas sem mistério:</strong><br>"
-                "• Computadores só fazem contas — o <strong>TF-IDF</strong> transforma os pedaços de texto em números, dando mais peso a pedaços raros e suspeitos (<code>.exe</code>, <code>/wp-</code>) do que a coisas que todo site tem (<code>.com</code>).<br>"
-                "• <strong>N-grama de caracteres (2–4):</strong> é só o nome técnico para 'fatiar o texto em blocos de 2 a 4 letras'.<br>"
-                "• <strong>F1-Score:</strong> é uma nota de equilíbrio entre Precision e Recall — ela só fica alta quando os dois vão bem juntos."
-            ),
-        )
-
-    # KPIs principais em grade compacta responsiva (2x3 no mobile, 3x2 no tablet, 6x1 no desktop)
-    st.markdown(
-        '<div class="kpi-grid">'
-        f'<div class="kpi-card" title="Total de acertos / tudo. Dizer legítimo para tudo já dá ~85%!"><div class="kpi-lbl">Acurácia</div><div class="kpi-val accent">{m["accuracy"]:.1%}</div><div class="kpi-sub">Baseline preguiçoso: {base["accuracy"]:.1%}</div></div>'
-        f'<div class="kpi-card" title="Dos ataques reais no teste, quantos % o modelo conseguiu pegar."><div class="kpi-lbl">Recall</div><div class="kpi-val good">{m["recall"]:.1%}</div><div class="kpi-sub">Ataques reais pegos</div></div>'
-        f'<div class="kpi-card" title="Dos alertas disparados, quantos % eram ataque de verdade."><div class="kpi-lbl">Precision</div><div class="kpi-val">{m["precision"]:.1%}</div><div class="kpi-sub">Alertas que eram reais</div></div>'
-        f'<div class="kpi-card" title="Média harmônica entre Precision e Recall — despenca se qualquer um dos dois for muito baixo."><div class="kpi-lbl">F1-Score</div><div class="kpi-val">{m["f1"]:.1%}</div><div class="kpi-sub">Equilíbrio Prec × Rec</div></div>'
-        f'<div class="kpi-card" title="Ataques reais que o modelo liberou por engano (Falsos Negativos)."><div class="kpi-lbl">Passaram (FN)</div><div class="kpi-val bad">{m["fn"]:,}</div><div class="kpi-sub">Ataques não detectados</div></div>'
-        f'<div class="kpi-card" title="Sites legítimos bloqueados por engano (Falsos Positivos)."><div class="kpi-lbl">Falsos (FP)</div><div class="kpi-val warn">{m["fp"]:,}</div><div class="kpi-sub">Alarmes falsos no SOC</div></div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
+    # KPIs principais em grade compacta responsiva
+    render_kpi_grid(m, base, focus_keys=None)
 
     # Leitura didática automática (contextual aos parâmetros ativos)
     notes = []
@@ -1287,29 +1453,6 @@ def render_app() -> None:
     else:
         st.success("**Leitura rápida:** " + " ".join(notes))
 
-    # Spotlight do Passo 2 logo acima da Matriz de Confusão!
-    if tour_step == 2:
-        render_tour_spotlight(
-            step=2,
-            badge="👇 Olhe os 4 quadrados da Matriz à esquerda",
-            title="Traduzindo a Matriz de Confusão: o que quem é de exatas lê em 3 segundos",
-            body_html=(
-                "Parece um nome assustador, mas a <strong>Matriz de Confusão</strong> é só uma tabelinha de 4 caixas separando acertos e erros. "
-                "O segredo para ler sempre certo: a <strong>linha</strong> diz o que o link <strong>ERA na vida real</strong>; a <strong>coluna</strong> diz o que a <strong>IA previu</strong>:<br><br>"
-                f"• <strong>Superior esquerdo ({m['tn']:,} OK):</strong> era site normal e a IA liberou — perfeito!<br>"
-                f"• <strong>Superior direito ({m['fp']:,} Alarme falso — FP):</strong> era site normal, mas a IA bloqueou por engano (gera chamado e reclamação de usuário).<br>"
-                f"• <strong>Inferior esquerdo em vermelho ({m['fn']:,} Passou! — FN):</strong> era ataque de verdade, mas a IA liberou — <strong>é aqui que mora o incidente de segurança!</strong><br>"
-                f"• <strong>Inferior direito ({m['tp']:,} Ataque pego!):</strong> era ataque de verdade e a IA bloqueou!"
-            ),
-            concept_html=(
-                f"<strong>💡 Olhe os dois quadrados de erro lado a lado:</strong> temos apenas <strong>{m['fp']:,} alarmes falsos</strong>, mas <strong>{m['fn']:,} ataques passando direto</strong>! "
-                "O modelo está 'tímido' demais para disparar alertas. No Passo 3, vamos ver exatamente <em>por quê</em> ele ficou tímido assim — e como virar esse jogo!"
-            ),
-        )
-        c2a, c2b = st.columns(2)
-        c2a.button("⬅️ Voltar ao Passo 1", key="btn_s2_prev", use_container_width=True, on_click=tour_go, args=(1,))
-        c2b.button("Próximo passo: Por que ele ficou tímido? (3/6) ➡️", key="btn_s2_next", type="primary", use_container_width=True, on_click=tour_go, args=(3,))
-
     # Matriz de Confusão + Curva de Trade-off
     col_cm, col_cv = st.columns(2)
     with col_cm:
@@ -1318,38 +1461,6 @@ def render_app() -> None:
     with col_cv:
         st.subheader("Trade-off por Limiar (Recall × Precision)")
         st.pyplot(plot_tradeoff_curve(result["curve"], threshold), use_container_width=True)
-
-    # Spotlight do Passo 6 logo acima de "Olhando por dentro" e "Testador Ao Vivo"!
-    if tour_step == 6:
-        render_tour_spotlight(
-            step=6,
-            badge="👇 Último passo — abra o capô do modelo abaixo",
-            title="O que o modelo realmente aprendeu? (E por que você sempre deve auditar!)",
-            body_html=(
-                "Muita gente tem medo de IA achando que é uma 'caixa-preta mágica'. Aqui usamos <strong>Regressão Logística</strong> de propósito porque ela é <strong>100% transparente</strong>: "
-                "funciona como uma <strong>balança de pontos</strong>.<br><br>"
-                "• Na tabela da esquerda (<strong>pesos positivos</strong>), veja os pedaços que mais gritam <em>'isso parece golpe!'</em> (como <code>.exe</code>, <code>/wp-</code>, <code>ogin</code>).<br>"
-                "• Na tabela da direita (<strong>pesos negativos</strong>), veja os pedaços que acalmam o modelo (como <code>.edu</code>, <code>.gov</code>, <code>wiki</code>).<br><br>"
-                "<strong>Olha que interessante no Testador Ao Vivo logo abaixo:</strong> o simulador mostra a URL <code>paypa1-secure-login.com/verify/account</code> fatiada nos pedaços dela "
-                "(<em>Primeiros tokens</em>) e separa em duas tabelas <strong>exatamente quais pedaços empurraram para bloquear</strong> e <strong>quais empurraram para liberar</strong>!"
-            ),
-            concept_html=(
-                "<strong>💡 Um segredo importante de auditoria em Cyber Security:</strong><br>"
-                "Se depois você abrir <strong>⚙️ Personalizar Parâmetros</strong> e aumentar a amostra para <strong>150k URLs</strong>, vai ver aparecerem termos como <code>'2015'</code> como malicioso e "
-                "<code>'mysp'</code> (MySpace!) como legítimo. Agora você consegue perceber por que não dá para confiar cegamente na nota do laboratório? "
-                "O modelo também aprende o 'sotaque' da época em que a base foi coletada — e é isso que testamos na <strong>Demo 2</strong>!"
-            ),
-            mission_html=(
-                "🎯 <strong>Missão final:</strong> digite um link seu (real ou um phishing inventado de banco) no <strong>Testador Ao Vivo</strong> abaixo para ver a balança reagir ao vivo. "
-                "Quando se sentir pronto, clique em <strong>🧠 Abrir Quiz</strong> abaixo para testar o que aprendeu!"
-            ),
-        )
-        c6a, c6b, c6c = st.columns([1.0, 1.3, 1.1])
-        c6a.button("⬅️ Voltar ao Passo 5", key="btn_s6_prev", use_container_width=True, on_click=tour_go, args=(5,))
-        with c6b:
-            if st.button("🧠 Abrir Quiz no Guia de Estudo", key="btn_s6_quiz", type="primary", use_container_width=True):
-                show_study_guide()
-        c6c.button("✅ Concluir Tour", key="btn_s6_done", use_container_width=True, on_click=end_tour)
 
     # Raio-X do modelo
     st.subheader("Olhando por dentro: o que o modelo aprendeu?")
