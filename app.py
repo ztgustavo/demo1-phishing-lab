@@ -362,6 +362,53 @@ def apply_preset(n: int) -> None:
     sync_form_widgets(cfg)
 
 
+@st.dialog("📘 Guia de Estudo — Demo 1: URLs Maliciosas com ML", width="large")
+def show_study_guide() -> None:
+    st.markdown(
+        """
+        ### O que esta Demo ensina na prática
+
+        Construímos do zero um classificador supervisionado para distinguir URLs **legítimas** de **maliciosas** usando o **Kaggle URL Dataset** (~406 mil URLs únicas, **15,2% maliciosas**).
+
+        - **1. Por que Acurácia engana em segurança?** Como ~85% das URLs são legítimas, um modelo "preguiçoso" que responde *legítimo* para tudo acerta **85%**, mas deixa passar **100% dos ataques**.
+        - **2. Recall vs Precision (a analogia do alarme):**
+          - **Recall:** dos ataques reais que aconteceram, quantos o alarme pegou? Cada ataque perdido é um **Falso Negativo (FN)** — o ladrão entrou sem o alarme tocar.
+          - **Precision:** dos alarmes que tocaram, quantos eram ataque de verdade? Cada alarme à toa é um **Falso Positivo (FP)** — ruído para o time do SOC.
+        - **3. Como o modelo "lê" uma URL (TF-IDF `word` vs `char`):** palavras inteiras falham com truques como `paypa1` ou `amaz0n`. Quebrar a URL em **pedaços de 2 a 4 caracteres** (`char` n-gramas) captura padrões típicos (`ogin`, `/wp-`, `.exe`, `com.`), elevando o Recall de **78,8% → 95,3%**!
+        - **4. Transparência (Regressão Logística):** cada pedaço de texto recebe um peso numérico (positivo = malicioso, negativo = legítimo). Olhando por dentro, até descobrimos sinais antigos da base de 2015 como **`2015`** e **`mysp` (MySpace)**!
+        - **5. Trade-off & Limiar (*Threshold*):** ativar `class_weight="balanced"` ou baixar o limiar aumenta o Recall, mas custa mais alarmes falsos. Quem decide o ponto ideal é o risco do negócio.
+
+        ---
+        ### 🧠 Teste seu entendimento *(clique para revelar a resposta)*
+        """
+    )
+
+    with st.expander("1. Se apenas 15% das URLs são maliciosas, qual é a acurácia e o recall de um modelo preguiçoso que diz 'legítimo' para 100% dos links?"):
+        st.markdown(
+            "- **Acurácia:** **~85%** (acerta todas as legítimas).\n"
+            "- **Recall:** **0%** (não detectou um único ataque!).\n\n"
+            "É por isso que em cibersegurança **nunca se avalia um modelo apenas pela acurácia**."
+        )
+
+    with st.expander("2. Por que ativar class_weight='balanced' fez o Recall subir bastante, mas também aumentou muito os alarmes falsos (FP)?"):
+        st.markdown(
+            "Como os ataques são minoria (~15%), sem balanceamento o modelo prefere chutar 'legítimo' na dúvida. "
+            "Com `class_weight='balanced'`, errar um ataque passa a pesar ~5,5× mais no treino — o modelo fica mais rigoroso, pega muito mais ameaças (**FN cai**), mas bloqueia mais sites bons (**FP sobe**). "
+            "Esse é o **trade-off clássico da segurança**."
+        )
+
+    with st.expander("3. Nos pesos do modelo apareceram '2015' como sinal malicioso e 'mysp' (MySpace) como legítimo. O que acontece se colocarmos esse modelo 'nota 97,5%' em produção hoje?"):
+        st.markdown(
+            "Ele decorou o **'sotaque' da internet de 2015** (viés temporal / *dataset shift*), e não apenas o comportamento malicioso! "
+            "Contra phishings modernos em plataformas atuais, o desempenho cai bastante — exatamente o que provamos na prática na **Demo 2**."
+        )
+
+    st.info(
+        "**Resumo para levar:** acurácia engana · olhe sempre Recall, Precision e Matriz de Confusão · "
+        "pedaços de caracteres (`char` 2–4) superam palavras inteiras em URLs · transparência permite auditar o que o modelo realmente aprendeu."
+    )
+
+
 def render_app() -> None:
     st.set_page_config(
         page_title="Demo 1 — Detector de URLs Maliciosas",
@@ -476,8 +523,8 @@ def render_app() -> None:
     elif cur_cfg == ("char", 2, 4, True, True, True):
         active_preset = 3
 
-    # Presets no topo + Glossário (on_click evita duplo rerun e "fantasma" dos botões!)
-    p1, p2, p3, p4 = st.columns([1.2, 1.3, 1.5, 1.2])
+    # Presets no topo + Guia de Estudo + Glossário (on_click evita duplo rerun e "fantasma" dos botões!)
+    p1, p2, p3, p4, p5 = st.columns([1.15, 1.2, 1.4, 1.15, 0.95])
     with p1:
         st.button(
             "Preset 1: Base (palavras)",
@@ -509,7 +556,10 @@ def render_app() -> None:
             help="Melhor modelo da Demo 1: quebra URLs em pedaços de 2 a 4 letras + pesos balanceados.",
         )
     with p4:
-        show_glossary = st.toggle("Glossário Rápido", key="toggle_glossary", value=False, help="Mostra um resumo dos 8 termos principais usados nesta demo.")
+        if st.button("📘 Guia de Estudo", key="btn_guide_d1", use_container_width=True, help="Abre resumo dos conceitos + perguntas com respostas ocultas."):
+            show_study_guide()
+    with p5:
+        show_glossary = st.toggle("Glossário", key="toggle_glossary", value=False, help="Mostra um resumo dos 8 termos principais usados nesta demo.")
 
     glossary_slot = st.empty()
     if show_glossary:
