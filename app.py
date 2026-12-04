@@ -163,7 +163,7 @@ def train_model_cached(
     m_dummy = compute_metrics(y_test, np.zeros_like(y_test))
 
     # Curva de trade-off
-    thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+    thresholds = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
     curve = []
     for t in thresholds:
         mt = compute_metrics(y_test, (probs_test >= t).astype(int))
@@ -227,12 +227,14 @@ def explain_url(
         for i, v in zip(row.col, row.data)
     ]
     contribs.sort(key=lambda x: x["contrib"], reverse=True)
+    tokens = vec.build_analyzer()(cleaned)
     return {
         "cleaned": cleaned,
         "prob": prob,
         "verdict": verdict,
         "intercept": round(float(modelo.intercept_[0]), 3),
-        "tokens": vec.build_analyzer()(cleaned),
+        "tokens": tokens,
+        "unique_tokens": len(set(tokens)),
         "matched": len(contribs),
         "push_mal": [c for c in contribs if c["contrib"] > 0][:8],
         "push_leg": [c for c in contribs if c["contrib"] < 0][-8:][::-1],
@@ -375,10 +377,10 @@ def show_study_guide() -> None:
             """
             ### O problema real que estamos resolvendo
             Uma equipe de segurança recebe milhares de links suspeitos por dia (e-mails, mensagens, proxies).
-            Em vez de escrever regras manuais infinitas (`se tem "banco" e ".ru", bloqueie`), ensinamos um modelo de **Machine Learning** a reconhecer padrões em **~406 mil URLs já classificadas** (base Kaggle, ~15% maliciosas e ~85% legítimas).
+            Em vez de escrever regras manuais infinitas (`se tem "banco" e ".ru", bloqueie`), ensinamos um modelo de **Machine Learning** a reconhecer padrões na base Kaggle (**~406 mil URLs únicas**, ~15% maliciosas e ~85% legítimas). Para rodar rápido na nuvem, o app usa uma **amostra aleatória de 50k URLs** por padrão (ajustável até 150k).
 
             ### O que acontece quando você clica em um Preset?
-            1. **Limpeza dos dados:** colocamos tudo em minúsculas, tiramos `http://`, `https://` e `www.` (para o modelo não usar "atalhos" bobos) e removemos URLs duplicadas (para o modelo não "colar" na prova).
+            1. **Limpeza dos dados:** colocamos tudo em minúsculas, tiramos `http://`, `https://` e `www.` (evitando atalhos artificiais — na Demo 2 veremos que na base PhiUSIIL **100%** dos sites legítimos têm `https://` contra **48,7%** dos de phishing!) e removemos URLs duplicadas (para o modelo não "colar" na prova).
             2. **Separação Treino × Teste (80% / 20%):** o modelo **estuda** com 80% das URLs e faz uma **prova final** nos 20% que nunca viu.
             3. **Texto → Números (TF-IDF):** computadores não leem texto; transformamos cada URL em uma lista de números indicando quais palavras ou pedaços de letras aparecem nela.
             4. **Decisão e Risco (0% a 100%):** a **Regressão Logística** soma o peso de cada pedaço encontrado e calcula a chance da URL ser maliciosa. Se passar do **Limiar (Threshold)**, o sistema bloqueia.
@@ -387,61 +389,120 @@ def show_study_guide() -> None:
             - Clique no **Preset 1 (Base):** note a acurácia linda (~94–96%), mas olhe quantos ataques reais passaram (**FN**) e o **Recall** baixo.
             - Clique no **Preset 2 (+ Balanceado):** o Recall sobe forte, mas os alarmes falsos (**FP**) também sobem.
             - Clique no **Preset 3 (+ N-gramas 2–4 chars):** trocar palavras inteiras por pedaços de letras faz o Recall saltar acima de 90%.
-            - Arraste o **Limiar** e use o **Testador Ao Vivo** (experimente colar `/myspace` ou `.edu` no final de um link malicioso!).
+            - Arraste o **Limiar**, inspecione os pedaços gerados no **Testador Ao Vivo** (compare `word` vs `char`!) e tente testar URLs reais ou inventadas.
+            - **Ponte para a Demo 2:** mesmo com Recall > 90% (95,3% na base completa), será que esse modelo sobrevive a URLs de *outra origem e outra época*? A Demo 2 testa exatamente isso!
             """
         )
 
     with tab_concepts:
         st.markdown(
             """
-            - **Treino vs Teste:** *Treino* são os exercícios com gabarito que o aluno usa para estudar; *Teste* é a prova final com questões inéditas. Se a mesma URL cair nos dois (duplicata), a nota fica falsamente alta.
-            - **Acurácia (a armadilha!):** conta todos os acertos juntos. Como ~85% dos links são legítimos, um modelo "preguiçoso" que responde *legítimo* para tudo já tira **85% de acurácia** sem pegar um único ataque.
+            - **Dataset e Rótulo (*label*):** o *dataset* é a tabela de exemplos históricos; o *rótulo* é o gabarito de cada linha (`1 = maliciosa`, `0 = legítima`).
+            - **Treino vs Teste (e Duplicatas):** *Treino* são os exercícios com gabarito que o modelo estuda; *Teste* é a prova final com links inéditos. Se houver duplicatas caindo nos dois lados (*data leakage*), o modelo "cola na prova" e a nota fica artificialmente alta.
+            - **Acurácia e Baseline preguiçoso (a armadilha!):** *Baseline* é a referência mínima para comparar um modelo. Como ~85% dos links são legítimos, um modelo "preguiçoso" que responde *legítimo* para tudo já tira **~85% de acurácia** sem pegar um único ataque.
             - **Recall (prioridade em segurança):** responde *"dos ataques reais que existiam, quantos o alarme conseguiu pegar?"*.
               - **Falso Negativo (FN):** ataque real que o modelo liberou *(o alarme não tocou com o ladrão dentro)*.
             - **Precision (saúde do SOC):** responde *"de todos os alarmes que tocaram, quantos eram ataque de verdade?"*.
               - **Falso Positivo (FP):** site legítimo bloqueado por engano *(o alarme tocou à toa, gerando trabalho inútil e frustrando usuários)*.
+            - **F1-Score:** média harmônica entre Precision e Recall. Diferente da média comum, ela despenca para perto de zero se **qualquer um dos dois** for muito ruim.
             - **TF-IDF (`word` vs `char`):** técnica que transforma texto em números dando peso maior a termos raros e característicos.
               - `word` lê palavras inteiras — falha fácil quando o atacante escreve `paypa1` ou `amaz0n`.
               - `char` (2–4) fatia a URL em pedaços de 2 a 4 letras (`pa`, `ay`, `pa1`, `ogin`, `/wp-`), capturando disfarces e padrões de phishing.
-            - **Regressão Logística:** algoritmo transparente que atribui um **peso** a cada pedaço de texto (positivo = puxa para malicioso; negativo = puxa para legítimo). Por isso dá para auditar o que ele aprendeu.
+            - **Regressão Logística (pesos, intercepto e log-odds):** algoritmo transparente que soma um **intercepto** (viés base) com o **peso** de cada pedaço encontrado (positivo = puxa para malicioso; negativo = puxa para legítimo) em uma escala matemática (*log-odds*) convertida em probabilidade de 0% a 100%.
             - **`class_weight="balanced"` e Limiar (*Threshold*):** dois jeitos de dizer que *deixar passar um ataque dói mais que um alarme falso*. Sempre existe um **trade-off**: subir Recall quase sempre traz mais FP.
             """
         )
 
     with tab_quiz:
-        st.markdown("### 🧠 Teste seu entendimento *(pense antes de clicar para ver a resposta)*")
+        st.markdown("### 🧠 Teste seu entendimento *(marque uma alternativa para ver o feedback na hora)*")
+        quiz_items = [
+            {
+                "pergunta": "Se apenas ~15% das URLs são maliciosas e um modelo 'preguiçoso' responde 'legítimo' para 100% dos links, quais serão sua Acurácia e seu Recall?",
+                "opcoes": [
+                    "Acurácia ~85% e Recall 0%",
+                    "Acurácia ~15% e Recall 85%",
+                    "Acurácia ~85% e Recall 85%",
+                    "Acurácia 0% e Recall 0%",
+                ],
+                "correta": "Acurácia ~85% e Recall 0%",
+                "explicacao": "Ele acerta todas as ~85% legítimas (daí ~85% de acurácia), mas não pega nenhum ataque real (Recall = 0% e 0 alertas emitidos). Por isso acurácia sozinha engana em segurança!",
+            },
+            {
+                "pergunta": "Por que fatiar a URL em pedaços de 2 a 4 letras ('char') funciona melhor do que ler palavras inteiras ('word')?",
+                "opcoes": [
+                    "Porque o treino fica sempre mais rápido e usa menos memória",
+                    "Porque captura pedaços suspeitos mesmo em palavras inventadas, como 'pa1'/'ypa1' (de 'paypa1'), 'ogin' e '/wp-'",
+                    "Porque elimina completamente os alarmes falsos (FP)",
+                ],
+                "correta": "Porque captura pedaços suspeitos mesmo em palavras inventadas, como 'pa1'/'ypa1' (de 'paypa1'), 'ogin' e '/wp-'",
+                "explicacao": "Atacantes inventam variações fora do dicionário como 'paypa1' ou 'amaz0n'. Palavras inteiras não reconhecem isso, mas n-gramas de 2 a 4 caracteres enxergam os subpedaços suspeitos.",
+            },
+            {
+                "pergunta": "O que normalmente acontece quando ativamos class_weight='balanced' ou baixamos o limiar (threshold)?",
+                "opcoes": [
+                    "Sobe o Recall (pegamos mais ataques) e diminuem os alarmes falsos (FP)",
+                    "Sobe o Recall (pegamos mais ataques), mas aumentam os alarmes falsos (FP)",
+                    "Cai o Recall e aumentam os ataques perdidos (FN)",
+                ],
+                "correta": "Sobe o Recall (pegamos mais ataques), mas aumentam os alarmes falsos (FP)",
+                "explicacao": "Como malicioso é a classe minoritária (~15%), dar peso maior a ela (ou baixar a nota de corte) deixa o alarme mais sensível: pega mais invasões, mas gera mais falsos positivos para o SOC.",
+            },
+            {
+                "pergunta": "Por que a limpeza da Demo 1 remove ~13,6 mil URLs duplicadas ANTES de separar treino (80%) e teste (20%)?",
+                "opcoes": [
+                    "Apenas para economizar espaço em disco no arquivo CSV",
+                    "Para evitar que a mesma URL caia no treino e no teste ('colar na prova'), inflando a nota artificialmente",
+                    "Porque a Regressão Logística dá erro de código se existir qualquer linha repetida",
+                ],
+                "correta": "Para evitar que a mesma URL caia no treino e no teste ('colar na prova'), inflando a nota artificialmente",
+                "explicacao": "É o clássico vazamento de dados (data leakage): se o modelo vê no teste URLs idênticas às que memorizou no treino, as métricas parecem melhores do que o desempenho real. Você pode testar desligar 'Remover duplicatas' no painel!",
+            },
+            {
+                "pergunta": "Por que a função limpar_url remove 'http://', 'https://' e 'www.' antes de treinar o modelo?",
+                "opcoes": [
+                    "Porque modelos de Machine Learning não aceitam o caractere ':'",
+                    "Para evitar que o modelo aprenda atalhos artificiais da coleta (como achar que todo 'https://' é seguro)",
+                    "Porque sites de phishing nunca usam 'https://'",
+                ],
+                "correta": "Para evitar que o modelo aprenda atalhos artificiais da coleta (como achar que todo 'https://' é seguro)",
+                "explicacao": "Na internet real, a maioria dos phishings hoje usa HTTPS gratuito! Na base PhiUSIIL (Demo 2), 100% das URLs legítimas têm 'https://' contra 48,7% das de phishing — sem remover o protocolo, o modelo trapaceia olhando só o cadeado.",
+            },
+            {
+                "pergunta": "Na base completa (ou com amostra de 150k URLs), aparecem termos como '2015' como malicioso e 'mysp' (MySpace) como legítimo. O que isso denuncia?",
+                "opcoes": [
+                    "Que o modelo generaliza perfeitamente para ataques de qualquer ano",
+                    "Que o modelo decorou artefatos da época em que a base foi coletada (viés temporal)",
+                    "Que o TF-IDF inverteu os rótulos de treino e teste",
+                ],
+                "correta": "Que o modelo decorou artefatos da época em que a base foi coletada (viés temporal)",
+                "explicacao": "Ele aprendeu o 'sotaque' da internet de 2015 — contra phishings de plataformas atuais, tende a perder força (o que colocamos à prova na Demo 2!).",
+            },
+        ]
 
-        with st.expander("1. Se apenas 15% das URLs são maliciosas, qual é a acurácia e o recall de um modelo preguiçoso que diz 'legítimo' para 100% dos links?"):
-            st.markdown(
-                "- **Acurácia:** **~85%** (ele acerta todas as URLs legítimas).\n"
-                "- **Recall:** **0%** (dos ataques reais, ele não pegou absolutamente nenhum!).\n\n"
-                "**Lição:** em cibersegurança, nunca aceite "
-                "um relatório que mostra apenas acurácia."
+        acertos = 0
+        respondidas = 0
+        for idx, q in enumerate(quiz_items, 1):
+            choice = st.radio(
+                f"**{idx}. {q['pergunta']}**",
+                options=q["opcoes"],
+                index=None,
+                key=f"d1_quiz_{idx}",
             )
+            if choice is not None:
+                respondidas += 1
+                if choice == q["correta"]:
+                    acertos += 1
+                    st.success(f"**✅ Correto!** {q['explicacao']}")
+                else:
+                    st.error(f"**❌ Quase lá!** Resposta certa: **{q['correta']}**. {q['explicacao']}")
 
-        with st.expander("2. Por que fatiar a URL em pedaços de 2 a 4 letras ('char') funciona muito melhor do que olhar palavras inteiras ('word')?"):
-            st.markdown(
-                "Atacantes raramente usam palavras normais de dicionário — eles inventam variações como `paypa1`, `amaz0n`, `itau-seguro-login.php` ou `/wp-admin`. "
-                "Para o analisador `word`, `paypa1` é uma palavra desconhecida. Já o `char` enxerga pedaços recorrentes (`ogin`, `/log`, `/wp-`, `.exe`, `com.`), que aparecem em milhares de phishings."
+        if respondidas > 0:
+            st.info(f"**Seu placar até agora:** {acertos} de {respondidas} respondidas corretas (total: {len(quiz_items)} perguntas).")
+        else:
+            st.info(
+                "**Para levar da Demo 1:** acurácia engana · olhe Recall, Precision e Matriz de Confusão · "
+                "melhorar um detector é escolher qual erro custa mais caro."
             )
-
-        with st.expander("3. Por que ativar class_weight='balanced' fez o Recall subir, mas também aumentou os alarmes falsos (FP)?"):
-            st.markdown(
-                "Porque, como os ataques são minoria (~15%), sem balanceamento o modelo tende a chutar 'legítimo' na dúvida. "
-                "O `balanced` faz errar um ataque pesar ~5,5× mais na conta do treino: o modelo fica mais desconfiado, **pega muito mais ataques (FN cai)**, mas acaba bloqueando mais sites legítimos **(FP sobe)**. "
-                "Esse equilíbrio (Recall × FP) depende do risco do negócio."
-            )
-
-        with st.expander("4. Nos sinais aprendidos pelo modelo aparecem '2015' como malicioso e 'mysp' (MySpace) como legítimo. O que isso denuncia?"):
-            st.markdown(
-                "Denuncia que o modelo decorou o **'sotaque' da internet de 2015** (quando a base foi coletada), e não apenas o que torna uma URL maliciosa! "
-                "Em produção hoje, contra ataques em plataformas modernas, esse modelo perde bastante eficácia — é exatamente o que vamos provar na **Demo 2**."
-            )
-
-        st.info(
-            "**Para levar da Demo 1:** acurácia engana · olhe Recall, Precision e Matriz de Confusão · "
-            "melhorar um detector é escolher qual erro custa mais caro · modelos transparentes permitem auditar atalhos indesejados."
-        )
 
 
 def render_app() -> None:
@@ -669,7 +730,7 @@ def render_app() -> None:
                     "Analisador (como quebra a URL)",
                     options=["word", "char", "char_wb"],
                     key="f_analyzer",
-                    help="'word' olha palavras inteiras; 'char' olha pedaços de letras (captura truques como paypa1 e amaz0n).",
+                    help="'word' olha palavras inteiras; 'char' olha pedaços de letras pela URL toda (captura paypa1, amaz0n); 'char_wb' gera pedaços apenas dentro dos limites de cada palavra.",
                 )
                 c1, c2 = st.columns(2)
                 f_ngram_min = c1.number_input(
@@ -745,9 +806,10 @@ def render_app() -> None:
     )
 
     ds = result["data_stats"]
+    unique_after_dedup = ds["total_raw"] - ds["dups_removed"]
     st.info(
-        f"**Pipeline:** {ds['total_raw']:,} URLs brutas → **{ds['dups_removed']:,}** duplicatas removidas → "
-        f"usando **{ds['used_rows']:,}** URLs (**{ds['pct_malicious']:.1%}** maliciosas) → "
+        f"**Pipeline:** {ds['total_raw']:,} URLs brutas → **{ds['dups_removed']:,}** duplicatas removidas "
+        f"({unique_after_dedup:,} únicas) → amostra aleatória de **{ds['used_rows']:,}** URLs (**{ds['pct_malicious']:.1%}** maliciosas) → "
         f"treino **{ds['train_rows']:,}** / teste **{ds['test_rows']:,}** · "
         f"Vocabulário: **{result['vocab_size']:,}** features · Tempo: **{result['elapsed_sec']}s**"
     )
@@ -764,8 +826,8 @@ def render_app() -> None:
     m = compute_metrics(y_test, (probs_test >= threshold).astype(int))
     base = result["baseline"]
 
-    # Registra no histórico da sessão quando mudar a configuração de treino
-    sig = (sample_size, clean_url, dedup, stratify, test_size, seed, analyzer, ngram_min, ngram_max, max_features, sublinear_tf, balanced, c_val)
+    # Registra no histórico da sessão quando mudar configuração de treino ou limiar
+    sig = (sample_size, clean_url, dedup, stratify, test_size, seed, analyzer, ngram_min, ngram_max, max_features, sublinear_tf, balanced, c_val, round(threshold, 2))
     if st.session_state.last_sig != sig:
         st.session_state.last_sig = sig
         flags = []
@@ -776,6 +838,7 @@ def render_app() -> None:
         flag_txt = (" · " + ", ".join(flags)) if flags else ""
         st.session_state.history.insert(0, {
             "Config": f"{analyzer} ({ngram_min}-{ngram_max}) · {'bal' if balanced else 'padrão'} · {sample_size//1000}k{flag_txt}",
+            "Limiar": f"{threshold:.2f}",
             "Acur.": f"{m['accuracy']:.1%}",
             "Recall": f"{m['recall']:.1%}",
             "Prec.": f"{m['precision']:.1%}",
@@ -803,7 +866,7 @@ def render_app() -> None:
             <div class="kpi-val">{m['precision']:.1%}</div>
             <div class="kpi-sub">Alertas que eram reais</div>
           </div>
-          <div class="kpi-card" title="Média harmônica entre Precision e Recall.">
+          <div class="kpi-card" title="Média harmônica entre Precision e Recall — despenca se qualquer um dos dois for muito baixo.">
             <div class="kpi-lbl">F1-Score</div>
             <div class="kpi-val">{m['f1']:.1%}</div>
             <div class="kpi-sub">Equilíbrio Prec × Rec</div>
@@ -882,7 +945,7 @@ def render_app() -> None:
     user_url = st.text_input(
         "Digite qualquer URL (real ou inventada) para testar:",
         value="paypa1-secure-login.com/verify/account",
-        help="Experimente adicionar '/myspace' ou '.edu' no final para ver o risco cair ao vivo!",
+        help="Compare o risco e os tokens gerados alternando entre Preset 1 (palavras) e Preset 3 (pedaços de letras)!",
     )
     if user_url.strip():
         exp = explain_url(result["modelo"], result["vec"], bool(clean_url), user_url.strip(), threshold)
@@ -890,8 +953,13 @@ def render_app() -> None:
             st.error(f"**Risco estimado: {exp['prob']:.1%} — Decisão: BLOQUEAR** (limiar {threshold:.2f}) · URL limpa: `{exp['cleaned']}`")
         else:
             st.success(f"**Risco estimado: {exp['prob']:.1%} — Decisão: LIBERAR** (limiar {threshold:.2f}) · URL limpa: `{exp['cleaned']}`")
+        preview_toks = ", ".join(repr(t) for t in exp["tokens"][:20])
+        if len(exp["tokens"]) > 20:
+            preview_toks += ", ..."
         st.caption(
-            f"A URL gerou **{len(exp['tokens'])}** pedaços/palavras ({exp['matched']} conhecidos no vocabulário; intercepto = `{exp['intercept']}`)."
+            f"A URL gerou **{len(exp['tokens'])}** pedaços/palavras (**{exp['unique_tokens']}** únicos; **{exp['matched']}** reconhecidos no vocabulário; "
+            f"intercepto base = `{exp['intercept']}`). A coluna `contrib` mede o empurrão na escala *log-odds* (não é % direta). "
+            f"Primeiros tokens (`{analyzer}`): `{preview_toks}`"
         )
         e1, e2 = st.columns(2)
         with e1:
